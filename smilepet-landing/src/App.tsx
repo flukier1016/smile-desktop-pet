@@ -541,8 +541,8 @@ function LandingContent() {
         <div className="signing-boundary">
           <span>诚实边界</span>
           <p>
-            当前 Release 使用临时签名，尚未经过 Apple 公证。首次打开需在 Finder
-            右键选择“打开”；请只从本仓库官方 Releases 下载，并核验 SHA-256。
+            当前 Release 使用临时签名，尚未经过 Apple 公证。首次打开会被系统拦下，请到“系统设置
+            → 隐私与安全性”点“仍要打开”；请只从本仓库官方 Releases 下载，并核验 SHA-256。
           </p>
           <a href={`${GITHUB_URL}/blob/main/SECURITY.md`} target="_blank" rel="noreferrer">
             阅读完整安全政策 <ArrowUpRight size={14} />

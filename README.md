@@ -28,7 +28,7 @@ Rouyu (肉鱼) lives on your desktop without a Dock icon. She reacts to clicks, 
 ## Install
 
 1. Download `SmilePet-v1.4.1-macos-universal.dmg` from the [latest release](../../releases/latest).
-2. Drag the app to Applications. On first launch, Control-click it in Finder and choose **Open**.
+2. Drag the app to Applications and open it. macOS blocks the first launch; choose **Open Anyway** in System Settings > Privacy & Security.
 3. Use the control center for interactions and settings; the menu-bar icon reopens it.
 
 The documented release is ad-hoc signed and is not notarized by Apple. Download it from this repository and check `SHA256SUMS.txt` on the release page. See the [Chinese user guide](MANUAL.md) for installation and troubleshooting.
@@ -47,11 +47,11 @@ cd smile-desktop-pet
 open "肉鱼桌宠.app"
 ```
 
-To package the documented release, run `./scripts/package-release.sh 1.4.1`. See the scripts and [contribution guide](CONTRIBUTING.md) before changing the build or assets.
+To package the documented release, run `./scripts/package-release.sh`. See the scripts and [contribution guide](CONTRIBUTING.md) before changing the build or assets.
 
 ## Privacy and permissions
 
-By default, scene detection uses the frontmost app name and bundle identifier. OCR is off by default. When enabled, it requests screen-recording permission and uses Apple Vision to process the frontmost window in memory; images and recognized text are discarded. Disable it in the control center or revoke permission in System Settings. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+By default, scene detection uses the frontmost app name and bundle identifier. OCR is off by default. When enabled, it requests screen-recording permission and uses Apple Vision in memory to read the frontmost window of a coding app or the address bar of a browser. Other apps are not captured; images and recognized text are discarded. Disable it in the control center or revoke permission in System Settings. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ## Optional Codex skin
 
