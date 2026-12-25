@@ -25,6 +25,7 @@ enum TestMain {
             ("Companion progress", CompanionProgressTests.run),
             ("Pet rendering", { PetRenderingTests.run(sprite: sprite, renderDirectory: renderDirectory) }),
             ("Pet controller", { PetControllerTests.run(sprite: sprite) }),
+            ("Pet behavior", { PetBehaviorTests.run(sprite: sprite) }),
             ("Control center", ControlCenterTests.run),
             ("Codex skin", CodexSkinTests.run)
         ]

@@ -1,120 +1,6 @@
 import AppKit
 
-/// Drives the real controller through its menu. `PetSystem` keeps the panel, the
-/// menu bar item, alerts, sounds, and preferences away from the person's Mac.
 enum PetControllerTests {
-    /// The closures keep the host alive on purpose; the process ends right after.
-    private final class Host {
-        let defaults = InMemoryDefaults()
-        var visible = false
-        var showsImmediately = true
-        var reducesMotion = false
-        var permission = false
-        var application: ForegroundApp?
-        /// In the morning, because the pet has other things to say at night.
-        var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
-        /// How often the app in front and its window were looked at.
-        private(set) var looks = (app: 0, window: 0)
-        var answer = NSApplication.ModalResponse.alertSecondButtonReturn
-        var opened: [URL] = []
-        var sounds: [String] = []
-        var alerts: [String] = []
-        var scheduled: [(delay: TimeInterval, work: DispatchWorkItem)] = []
-        private(set) var controller: PetController!
-
-        init(sprite: NSImage, configure: (Host) -> Void = { _ in }) {
-            defaults.set(true, forKey: "didShowCompanionWelcomeV140")
-            configure(self)
-            controller = PetController(system: PetSystem(
-                defaults: defaults,
-                environment: PetEnvironment(
-                    isVisible: { _ in self.visible },
-                    reducesMotion: { self.reducesMotion },
-                    isLowPower: { false }
-                ),
-                makeAwareness: { defaults in
-                    AwarenessEngine(
-                        defaults: defaults,
-                        applicationProvider: { self.looks.app += 1; return self.application },
-                        permissionCheck: { self.permission },
-                        permissionRequest: { self.permission },
-                        idleTimeProvider: { 1 }, isLowPower: { false },
-                        reader: { _, _, done in self.looks.window += 1; done(WindowReading()) },
-                        now: { self.time }
-                    )
-                },
-                loadSprite: { sprite },
-                makeStatusItem: { nil },
-                show: { _ in if self.showsImmediately { self.visible = true } },
-                hide: { _ in self.visible = false },
-                ask: { alert in
-                    self.alerts.append(alert.messageText)
-                    return self.answer
-                },
-                open: { self.opened.append($0) },
-                playSound: { self.sounds.append($0) },
-                schedule: { self.scheduled.append(($0, $1)) }
-            ))
-            controller.start()
-        }
-
-        var experience: Int { defaults.integer(forKey: "companion.totalExperience") }
-
-        var particles: Int {
-            let stage = controller.petView.layer!.sublayers!.first { $0.name == "stage" }!
-            return stage.sublayers!.first { $0.name == "particles" }!.sublayers?.count ?? 0
-        }
-
-        /// The pose of the pet at a moment of a reaction. The clock of its layer stands
-        /// still meanwhile, so the answer does not depend on the speed of the Mac.
-        func pose(_ seconds: CFTimeInterval, into reaction: () -> Void) -> (turn: CGFloat, lift: CGFloat) {
-            let stage = controller.petView.layer!.sublayers!.first { $0.name == "stage" }!
-            let layer = stage.sublayers!.first { $0.name == "motion" }!.sublayers!.first!
-            layer.removeAllAnimations()
-            (layer.speed, layer.timeOffset) = (0, 1)
-            CATransaction.flush()
-            reaction()
-            CATransaction.flush()
-            layer.timeOffset = 1 + seconds
-            CATransaction.flush()
-            let transform = layer.presentation()?.transform ?? CATransform3DIdentity
-            layer.removeAllAnimations()
-            (layer.speed, layer.timeOffset) = (1, 0)
-            return (abs(atan2(transform.m12, transform.m11)) * 180 / .pi, transform.m42)
-        }
-
-        func item(where matches: (NSMenuItem) -> Bool, in menu: NSMenu? = nil) -> (NSMenu, NSMenuItem)? {
-            let menu = menu ?? controller.statusMenu
-            for item in menu.items {
-                if matches(item) { return (menu, item) }
-                if let submenu = item.submenu, let found = self.item(where: matches, in: submenu) { return found }
-            }
-            return nil
-        }
-
-        /// What the person sees: AppKit validates the menu before it opens.
-        func isEnabled(_ tag: Int) -> Bool {
-            let (menu, item) = self.item(where: { $0.tag == tag })!
-            menu.update()
-            return item.isEnabled
-        }
-
-        func title(_ tag: Int) -> String { item(where: { $0.tag == tag })!.1.title }
-        func isOn(_ tag: Int) -> Bool { item(where: { $0.tag == tag })!.1.state == .on }
-
-        func choose(_ tag: Int) { choose { $0.tag == tag } }
-        func choose(where matches: (NSMenuItem) -> Bool) {
-            let (menu, item) = self.item(where: matches)!
-            menu.performActionForItem(at: menu.index(of: item))
-        }
-        func preview(_ scene: PetScene) { choose { $0.representedObject as? String == scene.rawValue } }
-    }
-
-    private enum Tag {
-        static let passThrough = 101, quiet = 102, mini = 201, standard = 202, large = 203
-        static let awareness = 301, ocr = 302, pause = 303, scene = 305, source = 306, fastOCR = 311, companion = 401
-    }
-
     static func run(sprite: NSImage) {
         greetingSurvivesASlowWindow(sprite)
         sizesMatchTheirLabels(sprite)
@@ -127,7 +13,6 @@ enum PetControllerTests {
         fortuneAndNewsAreBothShown(sprite)
         walkingFitsAnyScreen(sprite)
         midnightClearsTheMenu(sprite)
-        meetingsStayQuiet(sprite)
         placement()
         reactionsMoveThePet(sprite)
         partiesAreNotCutShort(sprite)
@@ -140,7 +25,7 @@ enum PetControllerTests {
     }
 
     private static func reactionsMoveThePet(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         let controller = host.controller!
         expect(host.pose(0.1) { controller.tapped(at: NSPoint(x: 160, y: 60)) }.lift > 10, "A poke must bounce")
         expect(host.pose(0.05) { controller.praise() }.turn > 2, "Praise must wiggle")
@@ -157,7 +42,7 @@ enum PetControllerTests {
             ("pat", { $0.pat() }), ("feed", { $0.feed() }), ("praise", { $0.praise() }), ("fortune", { $0.fortune() })
         ]
         for last in cares {
-            let host = Host(sprite: sprite)
+            let host = PetHost(sprite: sprite)
             for care in cares where care.name != last.name { care.give(host.controller) }
             let turn = host.pose(0.2) { last.give(host.controller) }.turn
             expect(turn > 150, "Completing the day with “\(last.name)” must spin the pet, not only \(Int(turn))°")
@@ -166,7 +51,7 @@ enum PetControllerTests {
     }
 
     private static func previewsNeverStick(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.choose(Tag.awareness)
         host.preview(.gaming)
         let chosen = { PetScene.allCases.filter { scene in
@@ -197,12 +82,8 @@ enum PetControllerTests {
             seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Int(seed >> 33) % count
         }
-        let apps: [(app: ForegroundApp?, scene: PetScene)] = [
-            (nil, .companion),
-            (ForegroundApp(name: "音乐", bundleIdentifier: "com.apple.Music", processIdentifier: 12), .music),
-            (ForegroundApp(name: "邮件", bundleIdentifier: "com.apple.mail", processIdentifier: 13), .email)
-        ]
-        let host = Host(sprite: sprite) { $0.permission = true }
+        let apps: [(app: ForegroundApp?, scene: PetScene)] = [(nil, .companion), (.music, .music), (.mail, .email), (.zoom, .meeting)]
+        let host = PetHost(sprite: sprite) { $0.permission = true }
         let engine = host.controller.awarenessEngine!
         var (current, history) = (0, [String]())
         for _ in 0..<400 {
@@ -221,9 +102,7 @@ enum PetControllerTests {
             default:
                 current = random(apps.count)
                 history.append("app \(current)")
-                host.application = apps[current].app
-                host.time += [20, 1900][random(2)]
-                engine.refreshNow()
+                host.open(apps[current].app, after: [20, 1900][random(2)])
             }
             let wanted: PetScene
             if let preview = engine.selectedManualScene {
@@ -242,7 +121,7 @@ enum PetControllerTests {
     }
 
     private static func settingsKnowThePermission(_ sprite: NSImage) {
-        let host = Host(sprite: sprite) {
+        let host = PetHost(sprite: sprite) {
             $0.defaults.set(true, forKey: "screenOCREnabled")
             $0.defaults.set(false, forKey: "awarenessEnabled")
             $0.permission = true
@@ -255,7 +134,7 @@ enum PetControllerTests {
     }
 
     private static func smallTalkFollowsTheSwitches(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         let view = host.controller.petView!
         view.showMessages([])
         host.controller.idleTimer?.fire()
@@ -289,7 +168,7 @@ enum PetControllerTests {
             // Preferences can be damaged. AppKit raises an exception for places like these.
             (CGFloat.nan, 80, corner), (60, .infinity, corner), (1e300, 80, corner)
         ] {
-            let host = Host(sprite: sprite) {
+            let host = PetHost(sprite: sprite) {
                 $0.defaults.set(Double(x), forKey: "petX")
                 $0.defaults.set(Double(y), forKey: "petY")
             }
@@ -300,7 +179,7 @@ enum PetControllerTests {
     }
 
     private static func walkingMovesThePet(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         let start = host.controller.panel.frame.origin
         host.controller.takeAWalk()
         expect(host.controller.petView.walking, "The pet must hop while it walks")
@@ -320,13 +199,13 @@ enum PetControllerTests {
             with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         )!
-        let interruptions: [(name: String, action: (Host) -> Void)] = [
+        let interruptions: [(name: String, action: (PetHost) -> Void)] = [
             ("A new size", { $0.choose(Tag.large) }),
             ("“叫她回来”", { $0.controller.bringBack() }),
             ("Hiding", { $0.controller.hideForFiveMinutes() }),
             ("Grabbing the pet", { $0.controller.petView.mouseDown(with: grab) })
         ]
-        let walkers = interruptions.map { _ in Host(sprite: sprite) }
+        let walkers = interruptions.map { _ in PetHost(sprite: sprite) }
         walkers.forEach { $0.controller.takeAWalk() }
         pump(0.2)
         for (walker, interruption) in zip(walkers, interruptions) {
@@ -337,21 +216,33 @@ enum PetControllerTests {
         pump(1.6)
         for (index, walker) in walkers.enumerated() {
             expectEqual(walker.controller.panel.frame, places[index], "\(interruptions[index].name) must win over the walk")
+            let size = index == 0 ? NSSize(width: 320, height: 430) : NSSize(width: 240, height: 323)
+            expectEqual(walker.controller.panel.frame.size, size, "\(interruptions[index].name) must not deform the pet")
             walker.controller.stop()
         }
     }
 
     private static func greetingSurvivesASlowWindow(_ sprite: NSImage) {
-        let host = Host(sprite: sprite) { $0.showsImmediately = false }
+        let host = PetHost(sprite: sprite) { ($0.showsImmediately, $0.application) = (false, .mail) }
         expectEqual(host.particles, 0, "Nothing may play before the window is visible")
         host.visible = true
         host.controller.petView.refreshActivity()
         expectEqual(host.particles, 10, "The launch greeting must play once the window is visible")
+        expectEqual(host.controller.currentScene, .email, "The app in front is noticed at once")
+        let lines = host.remainingLines()
+        expectEqual(lines.first, "嗨！戳戳我，或者右键看看～", "The app in front must not cut the greeting short")
+        expect(lines.count == 2 && PetScene.email.arrivalPhrases.contains(lines[1]), "The new scene speaks after it: \(lines)")
+
+        host.controller.hideForFiveMinutes()
+        (host.showsImmediately, host.application) = (true, .music)
+        host.scheduled.last?.work.perform()
+        expectEqual(host.controller.currentScene, .music, "Back again, the pet looks at once")
+        expectEqual(host.controller.petView.message, "我回来啦！", "The new scene must not replace this line, either")
         host.controller.stop()
     }
 
     private static func sizesMatchTheirLabels(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         expectEqual(host.controller.panel.frame.size, NSSize(width: 240, height: 323), "The default size is 75%")
         expect(host.isOn(Tag.standard), "75% must be checked by default")
         host.choose(Tag.large)
@@ -361,16 +252,16 @@ enum PetControllerTests {
         expect(![Tag.mini, Tag.standard, Tag.large].contains(where: host.isOn), "A size in between is no preset")
         host.controller.stop()
 
-        let upgraded = Host(sprite: sprite) { $0.defaults.set(0.74, forKey: "petScale") }
+        let upgraded = PetHost(sprite: sprite) { $0.defaults.set(0.74, forKey: "petScale") }
         expect(upgraded.isOn(Tag.standard), "The standard size saved by 1.4.1 must still count as standard")
         upgraded.controller.stop()
-        let broken = Host(sprite: sprite) { $0.defaults.set(Double.infinity, forKey: "petScale") }
+        let broken = PetHost(sprite: sprite) { $0.defaults.set(Double.infinity, forKey: "petScale") }
         expect(broken.isOn(Tag.standard), "An unusable saved size must fall back to the standard size")
         broken.controller.stop()
     }
 
     private static func hidingKeepsThePlace(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         let place = NSPoint(x: visible.minX + 40, y: visible.minY + 60)
         host.controller.panel.setFrameOrigin(place)
@@ -395,7 +286,7 @@ enum PetControllerTests {
     }
 
     private static func quietModeIgnoresClicks(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.choose(Tag.quiet)
         expect(host.isOn(Tag.quiet), "Quiet mode must be checked")
         host.controller.tapped(at: NSPoint(x: 160, y: 300))
@@ -411,7 +302,7 @@ enum PetControllerTests {
     }
 
     private static func previewCanAlwaysEnd(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.preview(.debugging)
         expectEqual(host.controller.currentScene, .debugging, "Preview")
         host.choose(Tag.pause)
@@ -439,7 +330,7 @@ enum PetControllerTests {
     }
 
     private static func permissionDecidesAboutOCR(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.choose(Tag.ocr)
         expectEqual(host.alerts, ["需要屏幕录制权限"], "A missing permission must be explained")
         expect(!host.controller.awarenessEngine.isOCREnabled && !host.isOn(Tag.ocr), "“暂不开启” must leave OCR off")
@@ -449,14 +340,14 @@ enum PetControllerTests {
         host.controller.stop()
 
         // MANUAL.md: allow it in the settings, start the pet again, and OCR works.
-        let granting = Host(sprite: sprite) { $0.answer = .alertFirstButtonReturn }
+        let granting = PetHost(sprite: sprite) { $0.answer = .alertFirstButtonReturn }
         granting.application = ForegroundApp(name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", processIdentifier: 8)
         granting.choose(Tag.ocr)
         expectEqual(granting.opened.count, 1, "“打开系统设置” must open the settings")
         expect(granting.isOn(Tag.ocr) && granting.looks.window == 0, "OCR must wait for the permission")
         expectEqual(granting.title(Tag.source), "来源：OCR 等待屏幕权限", "The menu must say what is missing")
         granting.controller.stop()
-        let restarted = Host(sprite: sprite) {
+        let restarted = PetHost(sprite: sprite) {
             $0.defaults.set(granting.defaults.bool(forKey: "screenOCREnabled"), forKey: "screenOCREnabled")
             $0.permission = true
             $0.application = granting.application
@@ -466,7 +357,7 @@ enum PetControllerTests {
     }
 
     private static func unseenPetDoesNotLook(_ sprite: NSImage) {
-        let host = Host(sprite: sprite) {
+        let host = PetHost(sprite: sprite) {
             $0.showsImmediately = false
             $0.permission = true
             $0.defaults.set(true, forKey: "screenOCREnabled")
@@ -485,7 +376,7 @@ enum PetControllerTests {
     }
 
     private static func menuKnowsThatAPauseIsOver(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.choose(Tag.pause)
         expectEqual(host.title(Tag.pause), "▶️ 恢复自动切换", "A pause can be ended")
         host.controller.hideForFiveMinutes()
@@ -496,7 +387,7 @@ enum PetControllerTests {
     }
 
     private static func fortuneAndNewsAreBothShown(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.controller.pat()
         host.controller.feed()
         host.controller.praise()
@@ -517,7 +408,7 @@ enum PetControllerTests {
     }
 
     private static func walkingFitsAnyScreen(_ sprite: NSImage) {
-        let host = Host(sprite: sprite) { $0.reducesMotion = true }
+        let host = PetHost(sprite: sprite) { $0.reducesMotion = true }
         host.controller.takeAWalk()
         expect(!host.controller.petView.walking, "Reduce Motion must move the pet without a walking animation")
         expectEqual(
@@ -528,7 +419,7 @@ enum PetControllerTests {
     }
 
     private static func midnightClearsTheMenu(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
+        let host = PetHost(sprite: sprite)
         host.choose(Tag.awareness)
         host.controller.feed()
         expect(host.title(Tag.companion).hasSuffix("1/4"), "Feeding must show in the menu")
@@ -537,20 +428,6 @@ enum PetControllerTests {
         NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
         pump()
         expect(host.title(Tag.companion).hasSuffix("0/4"), "A new day must reach the menu without awareness")
-        host.controller.stop()
-    }
-
-    private static func meetingsStayQuiet(_ sprite: NSImage) {
-        let host = Host(sprite: sprite)
-        host.preview(.meeting)
-        let greeting = host.controller.petView.message
-        expect(PetScene.meeting.arrivalPhrases.contains(greeting ?? ""), "The pet greets a meeting once")
-        for _ in 0..<20 { host.controller.idleMoment() }
-        expectEqual(host.controller.petView.message, greeting, "The pet must not chatter during a meeting")
-        host.preview(.coding)
-        host.controller.petView.showMessages([])
-        host.controller.idleMoment()
-        expect(PetScene.coding.idlePhrases.contains(host.controller.petView.message ?? ""), "The pet chats again afterwards")
         host.controller.stop()
     }
 
