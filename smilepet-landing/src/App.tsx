@@ -209,7 +209,7 @@ function SceneShowcase() {
               <span>NETWORK 0 B</span>
             </div>
             <div className="console-scene">
-              <span className="huge-scene-number">{scene.number}</span>
+              <span className="huge-scene-number" aria-hidden="true">{scene.number}</span>
               <div className="scene-readout">
                 <scene.icon size={34} />
                 <p>当前场景</p>

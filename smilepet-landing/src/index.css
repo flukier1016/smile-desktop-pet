@@ -739,10 +739,7 @@ main {
 }
 
 .mini-panel strong {
-  overflow: hidden;
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .signal-bars {
@@ -1241,7 +1238,7 @@ main {
 .event-entry {
   position: relative;
   display: grid;
-  grid-template-columns: 48px 1fr;
+  grid-template-columns: minmax(48px, max-content) 1fr;
   gap: 12px;
   padding: 0 0 27px;
 }
@@ -1426,7 +1423,7 @@ main {
 }
 
 .badge-streak {
-  bottom: 22%;
+  bottom: 30%;
   left: 2%;
   border-radius: 14px 4px 14px 14px;
   animation: floatBadge 4.6s ease-in-out -1.3s infinite;

@@ -186,6 +186,36 @@ const moving = () => document.getAnimations().filter((animation) => animation.pl
 const click = (selector) => document.querySelector(selector).click()
 const show = (selector) => document.querySelector(selector).scrollIntoView({ block: 'center', behavior: 'instant' })
 const barWidth = () => document.querySelector('.progress-track i').getBoundingClientRect().width
+/** Text with a box that is too small for it, or beside the window. */
+const cutOff = () => [...document.querySelectorAll('main *')].filter((element) => {
+  const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+  if (!hasText || element.closest('.marquee, [aria-hidden=true], .visually-hidden') || !element.checkVisibility()) return false
+  const { left, right } = element.getBoundingClientRect()
+  return left < -0.5 || right > innerWidth + 0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden'
+}).map((element) => `${element.className || element.localName}: ${element.textContent.slice(0, 20)}`)
+/** Lines of text on top of each other. */
+const covered = () => {
+  const lines = [...document.querySelectorAll('main *')]
+    .filter((element) => !element.closest('.marquee, [aria-hidden=true], .visually-hidden') && element.checkVisibility())
+    .flatMap((element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.data.trim()).flatMap((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      // The letters fill about three fifths of the height.
+      return [...range.getClientRects()].map(({ left, right, top, bottom, height }) => ({
+        element, text: node.data.trim().slice(0, 20), left, right, top: top + height / 5, bottom: bottom - height / 5,
+      }))
+    }))
+  return lines.flatMap((one, index) => lines.slice(index + 1).filter((other) => one.element !== other.element
+    && Math.min(one.right, other.right) - Math.max(one.left, other.left) > 1
+    && Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 1).map((other) => `${one.text} / ${other.text}`))
+}
+/** Browsers can make the text larger, and nothing else. */
+const enlarge = () => {
+  const elements = [...document.querySelectorAll('body *')]
+  for (const element of elements) element.style.removeProperty('font-size')
+  const sizes = elements.map((element) => getComputedStyle(element).fontSize)
+  elements.forEach((element, index) => { element.style.fontSize = `calc(2 * ${sizes[index]})` })
+}
 const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
 const lookAway = (hidden) => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
@@ -462,17 +492,20 @@ test('no text is cut off, at any width', options, async (context) => {
   const { resize, run } = await open(context, { reducedMotion: true })
   for (const width of [320, 360, 390, 640, 641, 820, 960, 961, 1000, 1180, 1181, 1366, 1920]) {
     await resize(width)
-    const outside = await run(() => [...document.querySelectorAll('main *')].filter((element) => {
-      const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-      if (!hasText || element.closest('.marquee, [aria-hidden=true], .visually-hidden') || !element.checkVisibility()) return false
-      const { left, right } = element.getBoundingClientRect()
-      return left < -0.5 || right > innerWidth + 0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden'
-    }).map((element) => `${element.className || element.localName}: ${element.textContent.slice(0, 20)}`))
-    assert.deepEqual(outside, [], `At ${width} px`)
+    assert.deepEqual(await run(cutOff), [], `At ${width} px`)
     const missing = await run(() => [
       'h1', '.hero-lede', '.hero-actions .button-primary', '.hero-pet', '.speech-bubble', '.scene-tabs', '.control-window img', '.final-copy .button-dark',
     ].filter((part) => !document.querySelector(part).checkVisibility({ opacityProperty: true, visibilityProperty: true })))
     assert.deepEqual(missing, [], `At ${width} px, hidden`)
+  }
+})
+
+test('text that is twice as large hides nothing (WCAG 1.4.4)', options, async (context) => {
+  const { resize, run } = await open(context, { reducedMotion: true })
+  for (const width of [390, 820, 961, 1366, 1920]) {
+    await resize(width)
+    await run(enlarge)
+    assert.deepEqual([...await run(cutOff), ...await run(covered)], [], `At ${width} px`)
   }
 })
 
@@ -596,7 +629,7 @@ test('text stands out from its background (WCAG AA)', options, async (context) =
       const found = []
       for (const element of document.querySelectorAll('main *')) {
         const text = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-        if (!text || element.closest('.huge-scene-number, [aria-hidden=true]') || !element.checkVisibility()) continue
+        if (!text || element.closest('[aria-hidden=true]') || !element.checkVisibility()) continue
         const range = document.createRange()
         range.selectNodeContents(text)
         const { x, y, width: w, height: h } = range.getBoundingClientRect()
