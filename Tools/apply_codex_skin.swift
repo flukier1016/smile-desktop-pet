@@ -72,7 +72,10 @@ enum CodexSkinConfig {
     /// the person now, and so does everything else that is new in the file. Without a
     /// backup, the values that the skin replaced are unknown, so Codex uses its own.
     static func restore(_ source: String, from backup: String?) throws -> String {
-        guard let backup = try backup ?? (isInstalled(in: source) ? "" : nil) else { return source }
+        // Version 1.4.1 also took a backup when the skin was there already.
+        guard let backup = try backup.map({ try restore($0, from: nil) }) ?? (isInstalled(in: source) ? "" : nil) else {
+            return source
+        }
         if let applied = try? apply(to: backup), applied == source { return backup }
         let original = try parse(backup)
         var statements = try parse(source)

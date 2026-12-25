@@ -92,6 +92,13 @@ enum CodexSkinTests {
         for own in ["", "[desktop]\nappearanceTheme = \"dark\"\n", "[desktop]\nselected-avatar-id = \"custom:cat\"\n"] {
             expectEqual(restore(own, from: nil), own, "Without the skin, a dark theme is the person's own choice")
         }
+        // Version 1.4.1 took a backup of the installed skin when its first backup was gone.
+        let useless = apply(backup).replacingOccurrences(of: "contrast = 62", with: "contrast = 70")
+        expectEqual(
+            restore(apply(useless), from: useless),
+            "model = \"x\"\n\n[desktop]\nother = 1\n\n[desktop.appearanceDarkChromeTheme]\ncontrast = 70\n",
+            "A backup that has the skin must not bring it back"
+        )
     }
 
     /// What version 1.4.1 made of this config. It knew no lists of tables.
