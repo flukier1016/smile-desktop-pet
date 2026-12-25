@@ -270,15 +270,37 @@ struct OCRScanState {
     }
 }
 
+/// The three facts about the frontmost app that awareness is allowed to know.
+struct ForegroundApp: Equatable {
+    let name: String
+    let bundleIdentifier: String
+    let processIdentifier: pid_t
+
+    init(name: String, bundleIdentifier: String, processIdentifier: pid_t) {
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.processIdentifier = processIdentifier
+    }
+
+    init(_ application: NSRunningApplication) {
+        self.init(
+            name: application.localizedName ?? "",
+            bundleIdentifier: application.bundleIdentifier ?? "",
+            processIdentifier: application.processIdentifier
+        )
+    }
+}
+
 final class AwarenessEngine {
     typealias Recognition = (title: String, text: String)
     typealias WindowRecognizer = (pid_t, @escaping (Recognition) -> Void) -> Void
 
     private let permissionCheck: () -> Bool
     private let permissionRequest: () -> Bool
-    private let applicationProvider: () -> NSRunningApplication?
+    private let applicationProvider: () -> ForegroundApp?
     private let idleTimeProvider: () -> TimeInterval
     private let recognitionOverride: WindowRecognizer?
+    private let now: () -> Date
     private let defaults: UserDefaults
     private let scanQueue = DispatchQueue(label: "com.local.smile-desktop-pet.awareness", qos: .utility)
     private var timer: Timer?
@@ -291,11 +313,11 @@ final class AwarenessEngine {
     private var lastOCRText = ""
     private var lastWindowTitle = ""
     private var hasOCRResult = false
-    private var lastExternalApplication: NSRunningApplication?
-    private var lastBundleIdentifier = ""
-    private var lastProcessIdentifier: pid_t?
+    private var lastExternalApplication: ForegroundApp?
+    private var lastApplication: ForegroundApp?
     private var lastDeliveredBundleIdentifier = ""
-    private var activeSince = Date()
+    private var activeSince: Date
+    private var lastScanDate = Date.distantPast
     private var lastScene: PetScene = .companion
     private var lastSceneChange = Date.distantPast
     private var manualScene: PetScene?
@@ -307,11 +329,14 @@ final class AwarenessEngine {
 
     init(
         defaults: UserDefaults = .standard,
-        applicationProvider: @escaping () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+        applicationProvider: @escaping () -> ForegroundApp? = {
+            NSWorkspace.shared.frontmostApplication.map(ForegroundApp.init)
+        },
         permissionCheck: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
         permissionRequest: @escaping () -> Bool = { CGRequestScreenCaptureAccess() },
         idleTimeProvider: @escaping () -> TimeInterval = { AwarenessEngine.inputIdleSeconds() },
-        recognizer: WindowRecognizer? = nil
+        recognizer: WindowRecognizer? = nil,
+        now: @escaping () -> Date = Date.init
     ) {
         self.defaults = defaults
         self.applicationProvider = applicationProvider
@@ -319,6 +344,8 @@ final class AwarenessEngine {
         self.permissionRequest = permissionRequest
         self.idleTimeProvider = idleTimeProvider
         self.recognitionOverride = recognizer
+        self.now = now
+        activeSince = now()
     }
 
     deinit {
@@ -337,7 +364,7 @@ final class AwarenessEngine {
         let saved = defaults.double(forKey: "ocrInterval")
         return saved.isFinite && saved >= 5 ? min(saved, 300) : 15
     }
-    var isPaused: Bool { pausedUntil.map { $0 > Date() } ?? false }
+    var isPaused: Bool { pausedUntil.map { $0 > now() } ?? false }
     var selectedManualScene: PetScene? { manualScene }
 
     func start() {
@@ -400,7 +427,7 @@ final class AwarenessEngine {
     }
 
     func pause(for duration: TimeInterval) {
-        pausedUntil = Date().addingTimeInterval(duration)
+        pausedUntil = now().addingTimeInterval(duration)
         invalidateOCR()
         refreshNow()
     }
@@ -420,7 +447,7 @@ final class AwarenessEngine {
         invalidateOCR()
         timer?.invalidate()
         timer = nil
-        deliver(scene: scene, snapshot: baseSnapshot(usedOCR: false), force: true)
+        deliver(scene: scene, snapshot: makeSnapshot(application: externalFrontmostApplication(), usedOCR: false), force: true)
     }
 
     func requestScreenCapturePermission() -> Bool {
@@ -432,8 +459,8 @@ final class AwarenessEngine {
         timer?.invalidate()
         timer = nil
         guard isRunning, isEnabled, !isSuspended else { return }
-        if let pausedUntil, pausedUntil > Date() {
-            scheduleRefresh(after: pausedUntil.timeIntervalSinceNow)
+        if let pausedUntil, pausedUntil > now() {
+            scheduleRefresh(after: pausedUntil.timeIntervalSince(now()))
             return
         }
         pausedUntil = nil
@@ -443,7 +470,7 @@ final class AwarenessEngine {
         var delay: TimeInterval = lowPower ? 30 : 15
         if isOCREnabled && hasScreenCapturePermission && scanState.inFlight == nil
             && idleTimeProvider() < AwarenessClassifier.idleLimit {
-            let remaining = max(1, effectiveOCRInterval - Date().timeIntervalSince(lastOCRDate))
+            let remaining = max(1, effectiveOCRInterval - now().timeIntervalSince(lastOCRDate))
             delay = min(delay, remaining)
         }
         scheduleRefresh(after: delay)
@@ -470,12 +497,7 @@ final class AwarenessEngine {
 
     private func scan() {
         let application = externalFrontmostApplication()
-        let pid = application?.processIdentifier
-        updateActiveDuration(for: application?.bundleIdentifier ?? application?.localizedName ?? "")
-        if pid != lastProcessIdentifier {
-            lastProcessIdentifier = pid
-            invalidateOCR()
-        }
+        trackActivity(in: application)
         if isOCREnabled {
             hasScreenCapturePermission = permissionCheck()
             if !hasScreenCapturePermission { invalidateOCR() }
@@ -484,9 +506,9 @@ final class AwarenessEngine {
         // Classify immediately. A slow OCR request never holds up an app switch.
         finishScan(snapshot: snapshot, ocrText: lastOCRText)
         guard isOCREnabled, hasScreenCapturePermission, snapshot.idleSeconds < AwarenessClassifier.idleLimit,
-              Date().timeIntervalSince(lastOCRDate) >= effectiveOCRInterval,
-              let pid, let request = scanState.begin() else { return }
-        lastOCRDate = Date()
+              now().timeIntervalSince(lastOCRDate) >= effectiveOCRInterval,
+              let pid = application?.processIdentifier, let request = scanState.begin() else { return }
+        lastOCRDate = now()
         recognizeFrontWindow(processIdentifier: pid) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -506,13 +528,13 @@ final class AwarenessEngine {
         }
     }
 
-    private func makeSnapshot(application: NSRunningApplication?, usedOCR: Bool) -> AwarenessSnapshot {
+    private func makeSnapshot(application: ForegroundApp?, usedOCR: Bool) -> AwarenessSnapshot {
         AwarenessSnapshot(
-            appName: application?.localizedName ?? "桌面",
+            appName: application?.name ?? "桌面",
             bundleIdentifier: application?.bundleIdentifier ?? "",
             windowTitle: usedOCR ? lastWindowTitle : "", usedOCR: usedOCR,
-            idleSeconds: idleTimeProvider(), activeDuration: Date().timeIntervalSince(activeSince),
-            capturedAt: Date()
+            idleSeconds: idleTimeProvider(), activeDuration: now().timeIntervalSince(activeSince),
+            capturedAt: now()
         )
     }
 
@@ -531,40 +553,35 @@ final class AwarenessEngine {
         let appChanged = snapshot.bundleIdentifier != lastDeliveredBundleIdentifier
         lastDeliveredBundleIdentifier = snapshot.bundleIdentifier
         let holdSpecialScene = [.debugging, .success].contains(lastScene)
-            && Date().timeIntervalSince(lastSceneChange) < 16 && !appChanged
+            && now().timeIntervalSince(lastSceneChange) < 16 && !appChanged
         guard force || scene != lastScene else { return }
         guard force || !holdSpecialScene else { return }
         lastScene = scene
-        lastSceneChange = Date()
+        lastSceneChange = now()
         onSceneChange?(scene, snapshot)
     }
 
-    private func externalFrontmostApplication() -> NSRunningApplication? {
+    /// Opening the control center must not make the pet watch itself.
+    private func externalFrontmostApplication() -> ForegroundApp? {
         let current = applicationProvider()
-        if current?.bundleIdentifier != Bundle.main.bundleIdentifier {
+        if current?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             lastExternalApplication = current
         }
         return lastExternalApplication ?? current
     }
 
-    private func updateActiveDuration(for identifier: String) {
-        guard identifier != lastBundleIdentifier else { return }
-        lastBundleIdentifier = identifier
-        activeSince = Date()
-        invalidateOCR()
-    }
-
-    private func baseSnapshot(usedOCR: Bool) -> AwarenessSnapshot {
-        let application = externalFrontmostApplication()
-        return AwarenessSnapshot(
-            appName: application?.localizedName ?? "桌面",
-            bundleIdentifier: application?.bundleIdentifier ?? "",
-            windowTitle: "",
-            usedOCR: usedOCR,
-            idleSeconds: idleTimeProvider(),
-            activeDuration: Date().timeIntervalSince(activeSince),
-            capturedAt: Date()
-        )
+    /// Lunch is not work. Leaving the Mac alone, or letting it sleep, starts the
+    /// count again just like another app does.
+    private func trackActivity(in application: ForegroundApp?) {
+        let date = now()
+        let wasAway = idleTimeProvider() >= AwarenessClassifier.idleLimit
+            || date.timeIntervalSince(lastScanDate) >= AwarenessClassifier.idleLimit
+        lastScanDate = date
+        if wasAway || application != lastApplication { activeSince = date }
+        if application != lastApplication {
+            lastApplication = application
+            invalidateOCR()
+        }
     }
 
     static func inputIdleSeconds() -> TimeInterval {
@@ -684,15 +701,30 @@ final class AwarenessEngine {
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
             try handler.perform([request])
-            let observations = request.results ?? []
-            let text = observations
-                .prefix(100)
-                .compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ")
-            return (title, text)
+            let found = (request.results ?? []).compactMap { observation in
+                observation.topCandidates(1).first.map { (text: $0.string, box: observation.boundingBox) }
+            }
+            return (title, Self.readingOrder(found))
         } catch {
             return (title, "")
         }
+    }
+
+    /// One row of the window per line of text, from top to bottom, so that the last
+    /// result in a terminal is the newest one. Vision's origin is at the bottom left.
+    static func readingOrder(_ found: [(text: String, box: CGRect)]) -> String {
+        var rows: [[(text: String, box: CGRect)]] = []
+        for item in found.sorted(by: { $0.box.midY > $1.box.midY }) {
+            if let first = rows.last?.first,
+               abs(first.box.midY - item.box.midY) < min(first.box.height, item.box.height) / 2 {
+                rows[rows.count - 1].append(item)
+            } else {
+                rows.append([item])
+            }
+        }
+        return rows
+            .map { row in row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " ") }
+            .joined(separator: "\n")
     }
 
     private func frontWindow(processIdentifier: pid_t) -> (id: CGWindowID, title: String)? {

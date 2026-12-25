@@ -1,10 +1,118 @@
 import AppKit
 
 enum AwarenessLifecycleTests {
+    private static let unknownApp = ForegroundApp(name: "Example", bundleIdentifier: "com.example.app", processIdentifier: 7)
+    private static let xcode = ForegroundApp(name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", processIdentifier: 8)
+
     static func run() {
+        requestsAndResults()
+        timeAwayIsNotWork()
+        resultsStayForAMoment()
+        textInReadingOrder()
+    }
+
+    /// An engine with a clock and a person that the test controls.
+    private final class Desk {
+        let defaults = InMemoryDefaults()
+        /// Nine in the morning, because the night has rules of its own.
+        var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
+        var application: ForegroundApp?
+        var idle: TimeInterval = 1
+        var screen: AwarenessEngine.Recognition = ("", "")
+        private(set) var durations: [TimeInterval] = []
+        private(set) var scenes: [PetScene] = []
+        private(set) var engine: AwarenessEngine!
+
+        init(_ application: ForegroundApp, ocr: Bool = false) {
+            self.application = application
+            defaults.set(ocr, forKey: "screenOCREnabled")
+            defaults.set(8, forKey: "ocrInterval")
+            engine = AwarenessEngine(
+                defaults: defaults, applicationProvider: { self.application }, permissionCheck: { true },
+                idleTimeProvider: { self.idle }, recognizer: { _, done in done(self.screen) }, now: { self.time }
+            )
+            engine.onSnapshot = { snapshot, _ in self.durations.append(snapshot.activeDuration) }
+            engine.onSceneChange = { scene, _ in self.scenes.append(scene) }
+            engine.start()
+            pump()
+        }
+
+        /// Lets time pass the way the engine sees it, one look every 15 seconds.
+        func work(minutes: Double) {
+            for _ in 0..<Int(minutes * 4) {
+                time += 15
+                engine.refreshNow()
+            }
+        }
+
+        func wait(_ seconds: TimeInterval) {
+            time += seconds
+            engine.refreshNow()
+            pump()
+        }
+    }
+
+    private static func timeAwayIsNotWork() {
+        let desk = Desk(xcode)
+        desk.work(minutes: 74)
+        expectEqual(desk.durations.last, 74 * 60, "Work must add up while the person is there")
+        expectEqual(desk.scenes.last, .coding, "Not yet a long shift")
+        desk.work(minutes: 1)
+        expectEqual(desk.scenes.last, .jailWork, "75 minutes of coding is a long shift")
+
+        desk.idle = 400
+        desk.work(minutes: 60)
+        expectEqual(desk.scenes.last, .away, "Lunch")
+        desk.idle = 1
+        desk.wait(15)
+        expectEqual(desk.scenes.last, .coding, "Coming back from lunch must not count as more work")
+        expect(desk.durations.last! <= 15, "The count must start again after a break")
+
+        desk.work(minutes: 60)
+        desk.wait(8 * 3600)
+        expectEqual(desk.durations.last, 0, "A night asleep must not count as work")
+        desk.application = unknownApp
+        desk.wait(15)
+        desk.application = xcode
+        desk.wait(15)
+        expectEqual(desk.durations.last, 0, "Another app must start the count again")
+        desk.engine.stop()
+    }
+
+    private static func resultsStayForAMoment() {
+        let desk = Desk(xcode, ocr: true)
+        desk.screen = ("", "Build failed")
+        desk.wait(9)
+        expectEqual(desk.scenes.last, .debugging, "A failed build must be noticed")
+        desk.screen = ("", "")
+        desk.wait(9)
+        expectEqual(desk.scenes.last, .debugging, "The pet must not flicker between scenes")
+        desk.wait(9)
+        expectEqual(desk.scenes.last, .coding, "The alarm must end")
+        desk.screen = ("", "Build failed")
+        desk.wait(9)
+        desk.application = unknownApp
+        desk.screen = ("", "")
+        desk.wait(1)
+        expectEqual(desk.scenes.last, .companion, "Leaving the app must end the alarm at once")
+        desk.engine.stop()
+    }
+
+    private static func textInReadingOrder() {
+        func item(_ text: String, x: CGFloat, y: CGFloat) -> (text: String, box: CGRect) {
+            (text, CGRect(x: x, y: y, width: 0.2, height: 0.02))
+        }
+        expectEqual(AwarenessEngine.readingOrder([
+            item("Build succeeded", x: 0.1, y: 0.10), item("5 passed", x: 0.6, y: 0.502),
+            item("Build failed", x: 0.1, y: 0.90), item("1 failed", x: 0.1, y: 0.498)
+        ]), "Build failed\n1 failed 5 passed\nBuild succeeded", "Rows from top to bottom, words from left to right")
+        expectEqual(AwarenessEngine.readingOrder([]), "", "An empty window")
+    }
+
+    private static func requestsAndResults() {
         let defaults = InMemoryDefaults()
         defaults.set(true, forKey: "screenOCREnabled")
-        var application: NSRunningApplication? = .current
+        var application: ForegroundApp? = unknownApp
         var permission = true
         var reads = 0
         var captures = 0
@@ -26,7 +134,7 @@ enum AwarenessLifecycleTests {
         application = nil
         engine.refreshNow()
         expect(snapshots.last!.appName == "桌面", "App changes must remain responsive during OCR")
-        application = .current
+        application = unknownApp
         engine.refreshNow()
         expect(captures == 1, "App switches must not queue extra captures")
         completions.removeFirst()(("Google Scholar", "research paper"))
