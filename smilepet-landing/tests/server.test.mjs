@@ -6,6 +6,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { createStaticServer } from '../server.mjs'
@@ -106,15 +107,22 @@ test('missing files, malformed paths, traversal, binary assets, and unsupported 
   assert.deepEqual((await get('/pet.png')).body, Buffer.from([1, 2, 3]))
 })
 
-test('the server ends by itself when a new deployment replaces it', { timeout: 20_000 }, async () => {
+test('a server that gets replaced finishes its downloads, then ends by itself', { timeout: 20_000 }, async () => {
   const program = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
     env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'],
   })
   const [message] = await once(program.stdout, 'data')
-  const response = await fetch(`http://127.0.0.1:${String(message).match(/\d+/)[0]}/`)
+  const response = await fetch(`http://127.0.0.1:${String(message).match(/\d+/)[0]}/spritesheet.png`)
   assert.equal(response.status, 200)
-  await response.arrayBuffer()
+  // More than what fits into the buffers on the way, so most of it is still to come.
+  const size = Number(response.headers.get('content-length'))
+  assert.ok(size > 2_000_000)
+  const download = response.body.getReader()
+  let received = (await download.read()).value.length
+  const end = once(program, 'exit')
   program.kill('SIGTERM')
-  const [code, signal] = await once(program, 'exit')
-  assert.deepEqual([code, signal], [0, null])
+  await delay(300)
+  for (let part = await download.read(); !part.done; part = await download.read()) received += part.value.length
+  assert.equal(received, size)
+  assert.deepEqual(await end, [0, null])
 })

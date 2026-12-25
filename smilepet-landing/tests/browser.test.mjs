@@ -84,8 +84,11 @@ after(async () => {
   await rm(profile, { recursive: true, maxRetries: 10, retryDelay: 100 })
 })
 
-/** `url` other than the page itself is only used as a place to run code. */
-async function open(context, { width = 1366, reducedMotion = false, scripts = true, url = address } = {}) {
+/**
+ * `url` other than the page itself is only used as a place to run code. In a busy browser,
+ * whatever comes into view has just left it: it reports several changes at once.
+ */
+async function open(context, { width = 1366, reducedMotion = false, scripts = true, isBusy = false, url = address } = {}) {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => send(method, params, sessionId)
@@ -107,14 +110,13 @@ async function open(context, { width = 1366, reducedMotion = false, scripts = tr
   })
   await call('Emulation.setScriptExecutionDisabled', { value: !scripts })
   // The scenes change every 3.6 seconds. Here it is 20 times as fast, but only once a test
-  // starts the clock. Every computer has a mouse here. And whatever comes into view has just
-  // left it: a busy browser reports several changes at once, which must not be mixed up.
+  // starts the clock. And every computer has a mouse here.
   await call('Page.addScriptToEvaluateOnNewDocument', {
     source: `{
       const { setInterval, matchMedia, IntersectionObserver } = window
       window.setInterval = (run, time) => setInterval(() => window.clockRuns && run(), time / 20)
       window.matchMedia = (query) => query.includes('hover') ? { matches: true } : matchMedia.call(window, query)
-      window.IntersectionObserver = class extends IntersectionObserver {
+      if (${isBusy}) window.IntersectionObserver = class extends IntersectionObserver {
         constructor(report, options) {
           super((entries) => report(entries.flatMap(({ target, isIntersecting }) => [
             { target, isIntersecting: !isIntersecting }, { target, isIntersecting },
@@ -188,7 +190,12 @@ const lookAway = (hidden) => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
   document.dispatchEvent(new Event('visibilitychange'))
 }
-/** How far the picture leans to the side while the mouse is over it. */
+const lean = () => {
+  const stage = document.querySelector('.hero-stage')
+  for (const animation of stage.getAnimations()) animation.finish()
+  return getComputedStyle(stage).transform
+}
+/** How the picture leans while the mouse is over it. */
 const tilt = async (call, run) => {
   const [x, y] = await run(() => {
     const { left, top, width, height } = document.querySelector('.hero-stage-wrap').getBoundingClientRect()
@@ -197,7 +204,7 @@ const tilt = async (call, run) => {
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 30, y })
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   await run(frame)
-  return run(() => document.querySelector('.hero-stage').style.getPropertyValue('--tilt-y'))
+  return run(lean)
 }
 
 test('Chinese characters have their real width on this computer', options, async (context) => {
@@ -243,15 +250,16 @@ test('everything that moves can be paused', options, async (context) => {
   const { call, run } = await open(context)
   const nameOfButton = async () => (await call('Accessibility.getFullAXTree')).nodes
     .find((node) => node.role?.value === 'button' && node.name.value.includes('动画')).name.value
+  const upright = await run(lean)
   await run(startClock)
   await until(async () => (await run(moving)).length > 0, 'the first animations')
   assert.equal(await nameOfButton(), 'LIVE 暂停动画')
-  assert.notEqual(await tilt(call, run), '0deg', 'The picture follows the mouse')
+  assert.notEqual(await tilt(call, run), upright, 'The picture follows the mouse')
   await run(click, '.motion-toggle')
   await until(async () => (await run(moving)).length === 0, 'the animations to pause')
   assert.equal(await nameOfButton(), 'PAUSED 暂停动画')
   assert.deepEqual(await run(() => [document.querySelector('.motion-toggle').ariaPressed, document.querySelector('.motion-toggle').title]), ['true', '继续播放动画'])
-  assert.equal(await tilt(call, run), '0deg', 'The picture must not follow the mouse during a pause')
+  assert.equal(await tilt(call, run), upright, 'The picture must not follow the mouse during a pause')
   await run(countChanges)
   await run(show, '.progress-track')
   await run(frame)
@@ -266,7 +274,7 @@ test('everything that moves can be paused', options, async (context) => {
 })
 
 test('nothing moves where nobody looks', options, async (context) => {
-  const { resize, run } = await open(context)
+  const { resize, run } = await open(context, { isBusy: true })
   const farAway = () => document.getAnimations().filter((animation) => {
     const { top, bottom } = animation.effect.target.closest('[data-motion-region], .sprite-pet').getBoundingClientRect()
     return animation.playState === 'running' && (bottom < -90 || top > innerHeight + 90)
@@ -309,8 +317,9 @@ test('the bar fills up once', options, async (context) => {
 
 test('whoever prefers reduced motion gets none', options, async (context) => {
   const { call, run } = await open(context, { reducedMotion: true })
+  const upright = await run(lean)
   await run(startClock)
-  assert.ok(['', '0deg'].includes(await tilt(call, run)), 'The picture must not follow the mouse')
+  assert.equal(await tilt(call, run), upright, 'The picture must not follow the mouse')
   await run(countChanges)
   for (const place of ['.hero-copy', '.scene-console', '.progress-track', '.sprite-pet', '.final-copy']) {
     await run(show, place)
@@ -331,19 +340,21 @@ test('whoever prefers reduced motion gets none', options, async (context) => {
 })
 
 test('the Codex pet shows whole frames, all 88 of them', options, async (context) => {
-  const { run } = await open(context)
-  await until(() => run(() => [...document.querySelectorAll('[data-motion-region]')].every((region) => region.dataset.active)), 'the first look around')
-  assert.ok(await run(() => !document.querySelector('.sprite-sheet')), 'Half a megabyte has to wait until somebody comes near')
-  await run(show, '.sprite-pet')
-  await until(() => run(() => document.querySelector('.sprite-sheet')?.getAnimations().length === 1), 'the Codex pet')
-  const { window: size, places } = await run(() => {
-    const { clientWidth, clientHeight } = document.querySelector('.sprite-pet')
-    const frames = document.querySelector('.sprite-sheet').getAnimations()[0].effect.getKeyframes()
-    return { window: [clientWidth, clientHeight], places: frames.map((frame) => frame.transform.match(/-?[\d.]+(?=px)/g).map(Number)) }
-  })
-  assert.deepEqual(size, [192, 208])
-  assert.ok(places.every(([x, y]) => -x % 192 === 0 && -y % 208 === 0 && x <= 0 && x > -1536 && y <= 0 && y > -2288), 'Each step must show one frame')
-  assert.equal(new Set(places.map(String)).size, 88)
+  for (const isBusy of [false, true]) {
+    const { run } = await open(context, { isBusy })
+    await until(() => run(() => document.querySelector('.hero-section').dataset.active === 'true'), 'the first look around')
+    assert.ok(await run(() => !document.querySelector('.sprite-sheet')), 'Half a megabyte has to wait until somebody comes near')
+    await run(show, '.sprite-pet')
+    await until(() => run(() => document.querySelector('.sprite-sheet')?.getAnimations().length === 1), 'the Codex pet')
+    const { window: size, places } = await run(() => {
+      const { clientWidth, clientHeight } = document.querySelector('.sprite-pet')
+      const frames = document.querySelector('.sprite-sheet').getAnimations()[0].effect.getKeyframes()
+      return { window: [clientWidth, clientHeight], places: frames.map((frame) => frame.transform.match(/-?[\d.]+(?=px)/g).map(Number)) }
+    })
+    assert.deepEqual(size, [192, 208])
+    assert.ok(places.every(([x, y]) => -x % 192 === 0 && -y % 208 === 0 && x <= 0 && x > -1536 && y <= 0 && y > -2288), 'Each step must show one frame')
+    assert.equal(new Set(places.map(String)).size, 88)
+  }
 })
 
 test('the ribbon never runs empty', options, async (context) => {
