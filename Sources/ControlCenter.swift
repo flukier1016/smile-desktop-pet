@@ -19,6 +19,7 @@ private final class CompanionProgressBar: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.progressIndicator)
         setAccessibilityLabel("陪伴值升级进度")
+        setAccessibilityValue("0%")
     }
 
     required init?(coder: NSCoder) {
@@ -67,6 +68,9 @@ private extension NSColor {
 
     static let companionCard = panel(light: (1, 0.965, 0.91, 0.72), dark: (0.25, 0.19, 0.17, 0.92))
     static let companionText = panel(light: (0.37, 0.22, 0.20, 1), dark: (0.98, 0.87, 0.81, 1))
+    /// Between `labelColor` and `secondaryLabelColor`, which is too faint for small
+    /// text on the tinted cards.
+    static let quietText = panel(light: (0, 0, 0, 0.64), dark: (1, 1, 1, 0.70))
     static let streakPill = panel(light: (0.86, 0.20, 0.16, 0.10), dark: (1, 0.48, 0.40, 0.24))
     static let permissionGranted = panel(light: (0.06, 0.39, 0.26, 1), dark: (0.47, 0.87, 0.67, 1))
     static let permissionMissing = panel(light: (0.58, 0.29, 0.02, 1), dark: (1, 0.77, 0.39, 1))
@@ -267,7 +271,7 @@ final class ControlCenterController: NSObject {
             permissionLabel.textColor = .permissionMissing
         } else {
             permissionLabel.stringValue = "默认只读取前台 App 名称，无需屏幕权限"
-            permissionLabel.textColor = NSColor.secondaryLabelColor
+            permissionLabel.textColor = .quietText
         }
 
         let accent = state.scene.accentColor
@@ -365,6 +369,8 @@ final class ControlCenterController: NSObject {
         content.addArrangedSubview(pageHost)
         content.addArrangedSubview(makePrivacyFooter())
         updateVisiblePage()
+        // Choosing the first control keeps AppKit from connecting the others by itself.
+        panel.recalculateKeyViewLoop()
         panel.initialFirstResponder = pageControl
 
         return panel
@@ -389,7 +395,7 @@ final class ControlCenterController: NSObject {
             labelWithString: "Ambient Companion · v\(version) · 会在桌面长大"
         )
         subtitle.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        subtitle.textColor = .secondaryLabelColor
+        subtitle.textColor = .quietText
 
         let labels = NSStackView(views: [title, subtitle])
         labels.orientation = .vertical
@@ -420,7 +426,7 @@ final class ControlCenterController: NSObject {
 
         sceneTitleLabel.font = NSFont.systemFont(ofSize: 19, weight: .bold)
         sceneDetailLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        sceneDetailLabel.textColor = .secondaryLabelColor
+        sceneDetailLabel.textColor = .quietText
         sceneDetailLabel.lineBreakMode = .byTruncatingMiddle
         sceneDetailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -464,7 +470,7 @@ final class ControlCenterController: NSObject {
             ofSize: 11,
             weight: .medium
         )
-        experienceLabel.textColor = .secondaryLabelColor
+        experienceLabel.textColor = .quietText
         experienceLabel.translatesAutoresizingMaskIntoConstraints = false
 
         streakLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
@@ -524,7 +530,7 @@ final class ControlCenterController: NSObject {
         }
 
         companionHintLabel.font = NSFont.systemFont(ofSize: 11)
-        companionHintLabel.textColor = .secondaryLabelColor
+        companionHintLabel.textColor = .quietText
         companionHintLabel.alignment = .center
         companionHintLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -586,13 +592,13 @@ final class ControlCenterController: NSObject {
             "桌宠大小",
             subtitle: "也可按住 Option 滚动微调"
         ))
-        configureSegmentedControl(scaleControl, action: #selector(scaleChanged(_:)))
+        configureSegmentedControl(scaleControl, label: "桌宠大小", action: #selector(scaleChanged(_:)))
         stack.addArrangedSubview(scaleControl)
         stack.addArrangedSubview(makeSectionTitle(
             "OCR 节奏",
             subtitle: "越慢越省电，仅在 OCR 开启后生效"
         ))
-        configureSegmentedControl(intervalControl, action: #selector(intervalChanged(_:)))
+        configureSegmentedControl(intervalControl, label: "OCR 节奏", action: #selector(intervalChanged(_:)))
         stack.addArrangedSubview(intervalControl)
         stack.addArrangedSubview(makeActionRow())
         return page
@@ -603,7 +609,7 @@ final class ControlCenterController: NSObject {
         titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let subtitleLabel = NSTextField(labelWithString: subtitle)
         subtitleLabel.font = NSFont.systemFont(ofSize: 11)
-        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.textColor = .quietText
         let stack = NSStackView(views: [titleLabel, subtitleLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -639,8 +645,10 @@ final class ControlCenterController: NSObject {
 
     private func configureSegmentedControl(
         _ control: NSSegmentedControl,
+        label: String,
         action: Selector
     ) {
+        control.setAccessibilityLabel(label)
         control.segmentStyle = .rounded
         control.target = self
         control.action = action
