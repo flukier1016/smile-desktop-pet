@@ -46,6 +46,14 @@ test('the rules for small screens reach older browsers, too', async () => {
   assert.doesNotMatch(styles, /@media[^{]*[<>]/, 'Safari 16.3, Chrome 103, and older ones skip everything behind (width <= 640px)')
 })
 
+test('the example scenes show and say what the app does', async () => {
+  const app = await readFile(new URL('../../Sources/Awareness.swift', import.meta.url), 'utf8')
+  const scenes = await readFile(new URL('../src/scenes.ts', import.meta.url), 'utf8')
+  const examples = [...scenes.matchAll(/^ *(?:title|message): '(.+)'/gm)].map((match) => match[1])
+  assert.equal(examples.length, 8)
+  assert.deepEqual(examples.filter((words) => !app.includes(`"${words}"`)), [])
+})
+
 test('link previews get complete addresses once the site has one', async () => {
   assert.equal(siteAddress({}), undefined)
   assert.equal(String(siteAddress({ RAILWAY_PUBLIC_DOMAIN: 'pet.up.railway.app' })), 'https://pet.up.railway.app/')

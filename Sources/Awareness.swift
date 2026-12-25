@@ -170,7 +170,7 @@ enum PetScene: String, CaseIterable {
         case .reading: return ["嘘，书虫模式启动。", "翻一页，脑袋升级一点点。"]
         case .research: return ["资料侦探出动，线索别想跑。", "让我看看这条引用靠不靠谱。"]
         case .presentation: return ["汇报模式！字少一点，重点大一点。", "下一页一定是全场最佳。"]
-        case .meeting: return ["开会啦，我先替你静音。", "表情管理已上线，灵魂稍后回来。"]
+        case .meeting: return ["开会啦，我先替你静音。", "表情管理已上线，灵魂稍后回来。", "我替你守着桌面，记得留行动项。"]
         case .messaging: return ["消息好多，我帮你守住红点！", "先回最重要的，其他慢慢来。"]
         case .email: return ["收件箱清零行动开始。", "一封一封回，不和红点硬刚。"]
         case .design: return ["灵感施工中，闲人请绕行。", "这个颜色，有点东西！"]
@@ -187,11 +187,11 @@ enum PetScene: String, CaseIterable {
 
     var idlePhrases: [String] {
         switch self {
-        case .coding: return ["先跑测试，再宣布胜利。", "这行看起来很可疑，我盯住它了。", "保存了吗？我只是提醒一下。"]
+        case .coding: return ["先跑测试，再宣布胜利。", "这行看起来很可疑，我盯住它了。", "保存了吗？我只是提醒一下。", "我不催你。这个 bug 我们一起盯。"]
         case .debugging: return ["从第一条报错开始看，别被红色吓到。", "复现、定位、修掉，三步走！"]
         case .success: return ["测试绿了，今天你就是版本之神。", "这个提交值得一块小蛋糕！"]
         case .spreadsheet: return ["合并单元格，职场危险动作。", "公式别拖错列，我看着呢。"]
-        case .finance: return ["不追涨，不上头，先看风险。", "数字会说话，日期也要一起看。"]
+        case .finance: return ["不追涨，不上头，先看风险。", "数字会说话，日期也要一起看。", "先看风险，再看机会。别追那根线。"]
         case .jailWork: return ["工位无期，咖啡缓刑。", "再坚持五分钟，然后真的休息。"]
         case .writing: return ["先完成，再完美。", "删掉一句废话，文章轻了一点。"]
         case .reading: return ["看到重点记一下，未来的你会感谢。", "读累了就眺望二十秒。"]
@@ -202,7 +202,7 @@ enum PetScene: String, CaseIterable {
         case .email: return ["能归档的别让它继续住在收件箱。", "标题写清楚，未来少找十分钟。"]
         case .design: return ["对齐一下，世界和平。", "留白不是空，是呼吸。"]
         case .browsing: return ["第几个标签页了？", "查完这条就回来，我记住了。"]
-        case .entertainment: return ["下一集按钮很危险。", "摸鱼可以，记得浮上来呼吸。"]
+        case .entertainment: return ["下一集按钮很危险。", "摸鱼可以，记得浮上来呼吸。", "五分钟可以。第六分钟我会眨眼。"]
         case .music: return ["这首可以！桌面舞池继续。", "音量别太大，耳朵也要下班。"]
         case .gaming: return ["输了不气，赢了不飘。", "坐直一点，下一把更稳。"]
         case .shopping: return ["收藏不等于购买，钱包松了口气。", "先比价，再看退货规则。"]
