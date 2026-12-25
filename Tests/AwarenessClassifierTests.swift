@@ -185,6 +185,47 @@ enum AwarenessClassifierTests {
         expectEqual(scene("Unknown Player", "com.example.player", title: "bilibili"), .entertainment, "an unknown app's title")
     }
 
+    private static let failures = [
+        "FAILED: CMakeFiles/pet.dir/main.cpp.o", "[  FAILED  ] Pet.Layers (0 ms)", "//pet:layers_test    FAILED in 0.3s", "test tests::layers ... FAILED",
+        "> Task :compileJava FAILED", "FAILED tests/test_pet.py::test_layers - AssertionError: assert 1 == 2", "** ARCHIVE FAILED **",
+        "error: linking with `cc` failed: exit status: 1", "error Command failed with exit code 1.", "clang: error: linker command failed with exit code 1",
+        "pet.c:12:3: error: expected ';' before '}' token", "pet.cpp(12): error C2065: 'x': undeclared identifier", "pet.fs(3,5): error FS0039: The value 'x' is not defined.",
+        "src/view.ts:12:5 - error TS2304: Cannot find name 'x'.", "error during build:", "PHP Fatal error:  Allowed memory size exhausted", "Segmentation fault: 11",
+        "Exception in thread \"main\" java.lang.NullPointerException", "panic: runtime error: index out of range [3] with length 3", "Process finished with exit code 1",
+        "/usr/bin/python3: No module named pet", "[ERROR] Failed to execute goal compile: Compilation failure", "Test Failed",
+        "致命错误：找不到 pet.h", "未捕获的异常：索引越界", "发生异常：索引越界", "成功：9，失败：1",
+        "Failed to compile.", "ERROR in ./src/pet.js", "src\tFAIL example.com/pet", "5 passed, 1 skipped, 2 failed", "96% tests passed, 9 tests failed out of 124",
+        // A list begins with a sign that looks like a zero.
+        "• Tests failed on CI", "• Build failed: missing module", "• 构建失败：缺少依赖", "• Deployment failed", "o Build failed", "② Tests failed on CI", "Open: • Build failed",
+        // "Not" and "fixed" belong to something else here.
+        "未找到模块导致编译失败", "依赖未安装导致构建失败。", "无法连接服务器导致部署失败", "网络不通导致安装失败", "因为没有权限部署失败", "由于没有安装依赖构建失败",
+        "解决冲突后编译失败", "没想到报错了", "若干测试失败", "修改后仍有 2 个测试失败", "2 个测试失败，待修复", "还有 2 个错误需要修复", "当前构建失败",
+        "I ran it without the flag and the build failed", "I fixed the import. The build failed again.", "After 3 minutes the build failed", "Ran `npm test`: 2 tests failed"
+    ]
+    private static let successes = [
+        "修复了 2 个失败的测试，现在 24 个测试全部通过。", "不影响旧代码，测试全部通过", "共 24 个用例，全部通过", "构建成功", "构建完成", "已成功生成。", "I fixed the import, and now all 24 tests pass.",
+        "No regressions: all 24 tests pass", "All tests passed!", "All checks passed!", "Test Succeeded", "Test Run Successful.", "Compiled successfully!",
+        "Successfully built pet-1.0.tar.gz", "** ARCHIVE SUCCEEDED **", "✓ built in 1.20s", "INFO: Build completed successfully, 5 total actions", "[  PASSED  ] 5 tests.",
+        "ok  \tpet\t0.012s", "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.52s", "ok | 5 passed | ø failed (12ms)", "Failed o, Errors o, Passed 5"
+    ]
+    private static let noResults = [
+        "• Errors are logged to stderr", "• Failures are retried", "Failures: b and c",
+        // It is repaired, or it did not happen.
+        "2 个错误都已修复。", "2 个失败的测试已经修好。", "修复了 2 个失败的测试", "之前报错了，现在没事了", "没有出现构建失败", "不会导致构建失败", "避免因为缺少依赖导致构建失败",
+        "Found 3 errors and fixed them.", "Fixed 2 failing tests", "All 3 failing tests now pass.", "Previously 2 tests failed; they pass now.",
+        // Questions, conditions, plans, and lists.
+        "构建失败了吗？", "部署失败怎么办？", "报错了的话，看日志", "每次构建失败都会发通知", "报错、测试通过、表格、会议等 23 种状态", "结果是构建失败、测试失败或异常",
+        "包括网络超时、构建失败。", "比如提交代码、测试通过。", "测试通过、表格和会议都认得", "等待所有测试通过",
+        "Why the build failed", "Handle the case where the build failed.", "Did all tests pass?", "Have all 24 tests passed?", "Once all 24 tests pass, tag the release",
+        "Make sure all 24 tests pass before you commit", "Wait until all 24 tests pass", "Merge only after all tests passed", "确保 24 个测试全部通过再提交",
+        "测试通过后合并", "等测试全部通过再发布", "需要测试全部通过才能合并", "测试通过率 60%", "测试都通过了吗？", "测试还没有全部通过", "尚未部署成功",
+        // Source code and quotations.
+        "if (job.status === 'FAILED') {", "return FAILED;", "const STATUS = 'FAILED'", "const counts = { passed: 0, failed: 0 };", "  failed: 0,", "12   errors: 2,",
+        "12 errors: list[str] = []", "12 failed += 1", "45 failures.append(line)", "print(\"Build failed\")", "throw new Error(\"Tests failed\")", "  title: '测试全部通过',",
+        "echo \"Build succeeded\"", "echo Build failed", "raise ImportError(\"No module named \" + name)", "raise ValueError(f\"{count} tests failed\")", "// All tests passed", "return .debugging // build failed",
+        "(\"Executed 24 tests, with 0 failures\", .success),", "日志里写着“构建失败”，其实没事", "The log says \"Build failed\" now and then"
+    ]
+
     private static func buildResults() {
         let results: [(text: String, expected: PetScene)] = [
             ("Executed 24 tests, with 0 failures (0 unexpected)", .success), ("Total: 293 checks, 0 failed", .success),
@@ -247,12 +288,24 @@ enum AwarenessClassifierTests {
             ("  error: string;", .coding), ("expect(errors).toEqual([])", .coding), ("let failed = 3", .coding),
             // The newest line decides.
             ("Build failed\n$ make\nBuild succeeded", .success), ("All tests passed\n$ make\nBuild failed", .debugging),
+            // Playwright begins its summary with what failed, and ends it with what passed.
+            ("  1 failed\n    pet.spec.ts:3:5 › layers\n  4 passed (3.2s)", .debugging), ("Build failed\n$ npm test\n  4 passed (3.2s)", .success),
+            ("  1 failed\n    pet.spec.ts:3:5 › layers\n  4 passed (3.2s)\n$ npm test\n  5 passed (3.1s)", .success),
             // Source code and ordinary words are not results.
             ("func load(error: Error) { completion(error: nil) }", .coding), ("// 异常处理 no tests failed", .coding),
             ("没有报错", .coding), ("fatalError(message)", .coding), ("0 warnings", .coding), ("", .coding)
         ]
         for result in results {
             expectEqual(scene("Terminal", "com.apple.Terminal", text: result.text), result.expected, result.text)
+        }
+        for (lines, expected) in [(failures, PetScene.debugging), (successes, .success), (noResults, .coding)] {
+            for line in lines { expectEqual(scene("Terminal", "com.apple.Terminal", text: line), expected, line) }
+        }
+        // A line like these must not keep the processor busy for minutes.
+        for piece in ["\t", "构建失败吗", "no 1 failed ", "{1 failed "] {
+            let line = String(repeating: piece, count: 5_000 / piece.count) + "error", start = clock()
+            _ = scene("Terminal", "com.apple.Terminal", text: line)
+            expect(clock() - start < 5 * CLOCKS_PER_SEC, "5,000 characters of “\(piece)” take too long")
         }
         for title in ["常见报错.md — wiki", "traceback.py — cpython", "failed_tests.txt"] {
             expectEqual(scene("Code", "com.microsoft.VSCode", title: title), .coding, "The file “\(title)” is not a result")
