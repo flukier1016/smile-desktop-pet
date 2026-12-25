@@ -221,6 +221,10 @@ enum WindowReaderTests {
             expectEqual(pieces[3].place(errors)?.minX, 130, "The words in a piece, too")
         }
         expectEqual(self.line("5 examples, 0 failures", x: 0, y: 0).languages().count, 1, "One language, one piece")
+        expectEqual(
+            WindowReader.readingOrder(self.line("还有 2 个测试失败， see errors above", x: 0, y: 0).languages()),
+            "还有 2 个测试失败， see errors above", "Side by side, the pieces are the line again"
+        )
     }
 
     /// Scripts of teams that speak Chinese put the output of a tool behind their own words.

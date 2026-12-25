@@ -308,7 +308,7 @@ enum WindowReader {
                 guard let words = line.words(from: end) else { continue }
                 if let last = text.last {
                     let isChinese = Line.standsAlone(last) && words.text.first.map(Line.standsAlone) == true
-                    text += words.box.minX - end >= words.box.height ? "\t" : isChinese ? "" : " "
+                    text += words.box.minX - end >= words.box.height ? "\t" : isChinese || last.isWhitespace ? "" : " "
                 }
                 text += words.text
                 end = words.box.maxX
