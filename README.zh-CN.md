@@ -102,7 +102,8 @@ OCR 默认关闭，只有用户主动开启后才请求屏幕录制权限。随�
 ```
 
 安装前会校验 Codex 与精灵图，并自动备份 `~/.codex/config.toml`；需要恢复时运行
-`./scripts/uninstall-codex-skin.sh`。详情见 [CodexSkin/README.md](CodexSkin/README.md)。
+`./scripts/uninstall-codex-skin.sh`，它只撤回皮肤写入的字段。详情见
+[CodexSkin/README.md](CodexSkin/README.md)。
 
 ## 从源码构建
 

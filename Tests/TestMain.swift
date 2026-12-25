@@ -25,7 +25,8 @@ enum TestMain {
             ("Companion progress", CompanionProgressTests.run),
             ("Pet rendering", { PetRenderingTests.run(sprite: sprite, renderDirectory: renderDirectory) }),
             ("Pet controller", { PetControllerTests.run(sprite: sprite) }),
-            ("Control center", ControlCenterTests.run)
+            ("Control center", ControlCenterTests.run),
+            ("Codex skin", CodexSkinTests.run)
         ]
         for suite in suites {
             let (checks, failures) = (TestLog.checks, TestLog.failures.count)

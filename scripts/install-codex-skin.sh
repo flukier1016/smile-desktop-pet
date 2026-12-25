@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="${0:A:h:h}"
-CODEX_APP="/Applications/ChatGPT.app"
+CODEX_APP="${CODEX_APP:-/Applications/ChatGPT.app}"
 CODEX_CONFIG="$HOME/.codex/config.toml"
 PET_DIR="$HOME/.codex/pets/xiaoxiao"
 BACKUP_DIR="$HOME/.codex/theme-backups"
@@ -35,29 +35,49 @@ if [[ "$width" != "1536" || "$height" != "2288" || "$alpha" != "yes" ]]; then
   exit 1
 fi
 
-mkdir -p "$PET_DIR" "$BACKUP_DIR"
-backup_path=""
+umask 077
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/rouyu-codex-skin.XXXXXX")
+trap 'rm -r "${work_dir:?}"' EXIT
+skin_tool="$work_dir/apply_codex_skin"
+xcrun --sdk macosx swiftc -parse-as-library "$PROJECT_DIR/Tools/apply_codex_skin.swift" -o "$skin_tool"
+
+# The config without the skin. If the skin is installed already, its own values must
+# not end up in the backup, because they could never be removed again.
+without_skin="$work_dir/without-skin.toml"
+cp "$CODEX_CONFIG" "$without_skin"
+previous_backup=""
 if [[ -f "$BACKUP_POINTER" ]]; then
-  existing_backup=$(<"$BACKUP_POINTER")
-  case "$existing_backup" in
+  previous_backup=$(<"$BACKUP_POINTER")
+  case "$previous_backup" in
     "$BACKUP_DIR"/config-before-smile-skin-*.toml)
-      if [[ -f "$existing_backup" ]]; then
-        backup_path="$existing_backup"
-      fi
+      [[ -f "$previous_backup" ]] || previous_backup=""
       ;;
+    *) previous_backup="" ;;
   esac
 fi
-if [[ -z "$backup_path" ]]; then
-    timestamp=$(date -u +"%Y%m%dT%H%M%SZ")
-    backup_path="$BACKUP_DIR/config-before-smile-skin-$timestamp.toml"
-    cp -p "$CODEX_CONFIG" "$backup_path"
-    chmod 600 "$backup_path"
-    print -r -- "$backup_path" > "$BACKUP_POINTER"
+if [[ -n "$previous_backup" ]]; then
+  "$skin_tool" --restore "$previous_backup" "$without_skin" >/dev/null
 fi
 
+# A config that cannot be edited safely ends the installation here, before anything
+# has changed.
+trial="$work_dir/trial.toml"
+cp "$CODEX_CONFIG" "$trial"
+"$skin_tool" "$trial" >/dev/null
+
+if [[ -n "$previous_backup" ]] && cmp -s "$previous_backup" "$without_skin"; then
+  backup_path="$previous_backup"
+else
+  mkdir -p "$BACKUP_DIR"
+  backup_path="$BACKUP_DIR/config-before-smile-skin-$(date -u +%Y%m%dT%H%M%SZ)-$$.toml"
+  cp "$without_skin" "$backup_path"
+  print -r -- "$backup_path" > "$BACKUP_POINTER"
+fi
+
+mkdir -p "$PET_DIR"
 install -m 0644 "$SPRITESHEET" "$PET_DIR/spritesheet.png"
 install -m 0644 "$PROJECT_DIR/CodexSkin/pet.json" "$PET_DIR/pet.json"
-xcrun swift "$PROJECT_DIR/Tools/apply_codex_skin.swift" "$CODEX_CONFIG"
+"$skin_tool" "$CODEX_CONFIG"
 chmod 600 "$CODEX_CONFIG"
 
 echo "Installed Codex skin: 肉鱼"

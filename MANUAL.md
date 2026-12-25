@@ -306,12 +306,13 @@ App 不联网、不含遥测，不使用相机、麦克风、定位、通讯录�
 ./scripts/install-codex-skin.sh
 ```
 
-安装程序会先备份 `~/.codex/config.toml`。恢复原外观：
+安装程序会先备份 `~/.codex/config.toml`，只写入外观和桌宠字段。恢复原外观：
 
 ```bash
 ./scripts/uninstall-codex-skin.sh
 ```
 
+卸载只撤回皮肤写入的字段，安装之后改过的其他设置都会保留。
 Codex 正在运行时，部分外观可能即时刷新；桌宠未刷新时，重新打开 Codex。
 完整说明见 [CodexSkin/README.md](CodexSkin/README.md)。
 

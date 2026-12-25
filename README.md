@@ -55,7 +55,7 @@ By default, scene detection uses the frontmost app name and bundle identifier. O
 
 ## Optional Codex skin
 
-The Codex skin is independent of the desktop app and uses supported configuration without modifying the official app bundle. The installer validates its inputs and backs up the existing configuration.
+The Codex skin is independent of the desktop app and uses supported configuration without modifying the official app bundle. The installer validates its inputs, backs up the existing configuration, and stops without changing anything if it cannot edit the file safely. The uninstaller takes back only the values that the skin wrote.
 
 ```bash
 ./scripts/install-codex-skin.sh
