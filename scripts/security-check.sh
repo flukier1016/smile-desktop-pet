@@ -4,15 +4,21 @@ set -euo pipefail
 PROJECT_DIR="${0:A:h:h}"
 cd "$PROJECT_DIR"
 
+# Inside <(…) a failing git would look like a repository without files.
+file_list=$(mktemp "${TMPDIR:-/tmp}/rouyu-security-check.XXXXXX")
+trap 'rm -f "$file_list"' EXIT
+git ls-files -z --cached --others --exclude-standard > "$file_list"
+[[ -s "$file_list" ]] || { echo "No files to check." >&2; exit 1; }
+
 failed=0
 scan_files=()
 while IFS= read -r -d '' tracked_path; do
-  case "$tracked_path" in
+  case "${tracked_path:l}" in
     .env|*/.env|.env.*|*/.env.*|*.pem|*.key|*.p12|*.pfx|*.mobileprovision)
       echo "Forbidden sensitive file: $tracked_path" >&2
       failed=1
       ;;
-    *.jpg|*.jpeg|*.heic|Assets/original*)
+    *.jpg|*.jpeg|*.heic|assets/original*)
       echo "Potential source photo must not be tracked: $tracked_path" >&2
       failed=1
       ;;
@@ -25,7 +31,7 @@ while IFS= read -r -d '' tracked_path; do
       failed=1
     fi
 
-    case "$tracked_path" in
+    case "${tracked_path:l}" in
       scripts/security-check.sh|*.png|*.icns|*.dmg|*.zip)
         ;;
       *)
@@ -33,7 +39,7 @@ while IFS= read -r -d '' tracked_path; do
         ;;
     esac
   fi
-done < <(git ls-files -z --cached --others --exclude-standard)
+done < "$file_list"
 
 if (( failed != 0 )); then
   exit 1

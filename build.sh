@@ -8,6 +8,8 @@ MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 BUILD_DIR="$PROJECT_DIR/.build"
 
+# Files left over from an older build would be signed and packaged with this one.
+rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$BUILD_DIR"
 
 if [[ -f "$PROJECT_DIR/Assets/pet_chroma.png" ]]; then
