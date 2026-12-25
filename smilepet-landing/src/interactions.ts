@@ -8,10 +8,14 @@ export function startLanding() {
   const heroWrap = document.querySelector<HTMLElement>('.hero-stage-wrap')!
   const consolePanel = document.querySelector<HTMLElement>('.scene-console')!
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-scene-index]')]
+  const motionToggle = document.querySelector<HTMLButtonElement>('.motion-toggle')!
   const visible = new Set<Element>()
   let sceneIndex = 0
   let sceneTimer: number | undefined
   let sceneRunning = false
+  // The scenes take turns until somebody looks at one of them more closely.
+  let takesTurns = true
+  let isPaused = false
   let spriteAnimation: Animation | undefined
   let spriteVisible = false
   let spriteImage: HTMLImageElement | undefined
@@ -35,7 +39,7 @@ export function startLanding() {
     sceneIndex = index
     for (const [position, tab] of tabs.entries()) {
       tab.classList.toggle('active', position === index)
-      tab.setAttribute('aria-selected', String(position === index))
+      tab.setAttribute('aria-pressed', String(position === index))
     }
     hero.style.setProperty('--scene-color', scene.color)
     consolePanel.style.setProperty('--scene-color', scene.color)
@@ -54,9 +58,24 @@ export function startLanding() {
     replaceIcon('.scene-readout > svg', icon, 34)
     replaceIcon('.scene-panel .mini-icon > svg', icon, 18)
   }
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => selectScene(index), { signal })
+  const stayHere = () => {
+    if (!takesTurns) return
+    takesTurns = false
+    sync()
   }
+  for (const [index, tab] of tabs.entries()) {
+    tab.addEventListener('click', () => {
+      stayHere()
+      selectScene(index)
+    }, { signal })
+    tab.addEventListener('focus', stayHere, { signal })
+  }
+  motionToggle.addEventListener('click', () => {
+    isPaused = !isPaused
+    motionToggle.setAttribute('aria-pressed', String(isPaused))
+    text('.motion-toggle span', isPaused ? 'PAUSED' : 'LIVE')
+    sync()
+  }, { signal })
 
   const resetTilt = () => {
     if (tiltFrame !== undefined) cancelAnimationFrame(tiltFrame)
@@ -67,7 +86,7 @@ export function startLanding() {
   }
   heroWrap.addEventListener('pointerenter', () => { heroBounds = heroWrap.getBoundingClientRect() }, { signal })
   heroWrap.addEventListener('pointermove', (event) => {
-    if (reducedMotion.matches || event.pointerType !== 'mouse' || !matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    if (isPaused || reducedMotion.matches || event.pointerType !== 'mouse' || !matchMedia('(hover: hover) and (pointer: fine)').matches) return
     heroBounds ??= heroWrap.getBoundingClientRect()
     tilt = {
       x: Math.max(-0.5, Math.min(0.5, (event.clientX - heroBounds.left) / heroBounds.width - 0.5)) * 7,
@@ -100,19 +119,20 @@ export function startLanding() {
         }
       }), { duration: 88 * 115, iterations: Infinity })
     }
-    if (spriteVisible && !document.hidden) spriteAnimation.play()
+    if (spriteVisible && !document.hidden && !isPaused) spriteAnimation.play()
     else spriteAnimation.pause()
   }
   const sync = () => {
-    document.documentElement.dataset.motion = document.hidden || reducedMotion.matches ? 'paused' : 'running'
+    const isStill = isPaused || document.hidden || reducedMotion.matches
+    document.documentElement.dataset.motion = isStill ? 'paused' : 'running'
     const activeRegion = [...visible].some((region) => region.id === 'top' || region.id === 'scenes')
-    const shouldRun = !document.hidden && !reducedMotion.matches && activeRegion
+    const shouldRun = takesTurns && !isStill && activeRegion
     if (shouldRun !== sceneRunning) {
       window.clearInterval(sceneTimer)
       sceneTimer = shouldRun ? window.setInterval(() => selectScene((sceneIndex + 1) % sceneDetails.length), 3600) : undefined
       sceneRunning = shouldRun
     }
-    if (document.hidden || reducedMotion.matches) resetTilt()
+    if (isStill) resetTilt()
     syncSprite()
   }
   const regionObserver = new IntersectionObserver((entries) => {

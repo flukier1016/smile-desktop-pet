@@ -13,6 +13,8 @@ import {
   LockKeyhole,
   Monitor,
   MousePointer2,
+  Pause,
+  Play,
   ScanLine,
   Settings2,
   ShieldCheck,
@@ -88,10 +90,12 @@ function HeroStage() {
             <span />
           </div>
           <span className="window-title">ROUYU://COMPANION</span>
-          <span className="window-live">
+          <button type="button" className="motion-toggle" aria-pressed="false" aria-label="暂停动画" title="暂停动画">
             <i />
-            LIVE
-          </span>
+            <span>LIVE</span>
+            <Pause className="when-running" size={11} />
+            <Play className="when-paused" size={11} />
+          </button>
         </div>
 
         <div className="stage-grid" aria-hidden="true" />
@@ -121,7 +125,7 @@ function HeroStage() {
           decoding="async"
         />
 
-        <div className="speech-bubble" aria-live="polite">
+        <div className="speech-bubble">
           <span>{scene.title}</span>
           <strong>{scene.message}</strong>
         </div>
@@ -173,13 +177,12 @@ function SceneShowcase() {
         </div>
 
         <div className="scene-console" style={{ '--scene-color': scene.color } as CSSProperties}>
-          <div className="scene-tabs" role="tablist" aria-label="场景示例">
+          <div className="scene-tabs" role="group" aria-label="场景示例">
             {scenes.map((item, index) => (
               <button
                 key={item.id}
                 type="button"
-                role="tab"
-                aria-selected={activeScene === index}
+                aria-pressed={activeScene === index}
                 className={activeScene === index ? 'active' : ''}
                 data-scene-index={index}
               >

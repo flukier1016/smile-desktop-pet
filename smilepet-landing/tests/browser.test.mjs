@@ -129,6 +129,37 @@ const shownScene = () => ({
 const countMoving = () => document.getAnimations().filter((animation) => animation.playState === 'running').length
 const click = (selector) => document.querySelector(selector).click()
 
+test('the scenes take turns until somebody chooses one', options, async (context) => {
+  for (const choose of [click, (selector) => document.querySelector(selector).focus()]) {
+    const { run } = await open(context)
+    const first = await run(shownScene)
+    assert.deepEqual(first.pressed, ['true', 'false', 'false', 'false'])
+    await until(async () => (await run(shownScene)).titles[0] !== first.titles[0], 'the next scene')
+    await run(choose, '.scene-tabs button:nth-child(3)')
+    const chosen = await run(shownScene)
+    await delay(700)
+    assert.deepEqual(await run(shownScene), chosen, 'A chosen scene must stay')
+    assert.equal(new Set(chosen.titles).size, 1, 'Every part of the page must show the same scene')
+    if (choose === click) assert.deepEqual(chosen.pressed, ['false', 'false', 'true', 'false'])
+  }
+})
+
+test('everything that moves can be paused', options, async (context) => {
+  const { run } = await open(context)
+  await until(async () => await run(countMoving) > 0, 'the first animations')
+  await run(click, '.motion-toggle')
+  await until(async () => await run(countMoving) === 0, 'the animations to pause')
+  const scene = await run(shownScene)
+  assert.equal(await run(() => document.querySelector('.motion-toggle').getAttribute('aria-pressed')), 'true')
+  await run(() => document.querySelector('.sprite-pet').scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await until(() => run(() => document.querySelector('.sprite-sheet')?.complete), 'the frames of the Codex pet')
+  await delay(700)
+  assert.equal(await run(countMoving), 0, 'Scrolling must not start anything')
+  assert.deepEqual(await run(shownScene), scene, 'The scenes must pause as well')
+  await run(click, '.motion-toggle')
+  await until(async () => await run(countMoving) > 0, 'the animations to go on')
+})
+
 test('no text is cut off, at any width', options, async (context) => {
   const { resize, run } = await open(context, { reducedMotion: true })
   for (const width of [320, 360, 390, 640, 641, 820, 960, 961, 1000, 1180, 1181, 1366, 1920]) {
@@ -184,6 +215,16 @@ test('no headline ends with a stray character', options, async (context) => {
     }).filter((lines) => lines.some((line) => line.replace(/[，。\s]/g, '').length < 3)))
     assert.deepEqual(strays, [], `At ${width} px`)
   }
+})
+
+test('the page is complete without JavaScript', options, async (context) => {
+  const { run } = await open(context, { scripts: false })
+  assert.deepEqual(await run(() => ({
+    title: document.querySelector('h1').checkVisibility(),
+    progress: document.querySelector('.progress-track i').getBoundingClientRect().width > 100,
+    codexPet: getComputedStyle(document.querySelector('.sprite-pet')).backgroundImage.includes('spritesheet.webp'),
+    uselessButton: getComputedStyle(document.querySelector('.motion-toggle')).visibility,
+  })), { title: true, progress: true, codexPet: true, uselessButton: 'hidden' })
 })
 
 test('text stands out from its background (WCAG AA)', options, async (context) => {

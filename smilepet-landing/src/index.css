@@ -465,13 +465,36 @@ main {
   background: #6ea992;
 }
 
-.window-live {
+.motion-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-right: -9px;
+  padding: 9px;
+  border-radius: 8px;
+  letter-spacing: inherit;
+  cursor: pointer;
 }
 
-.window-live i {
+.motion-toggle:hover {
+  background: rgba(48, 35, 28, 0.07);
+}
+
+.motion-toggle .when-paused,
+.motion-toggle[aria-pressed="true"] .when-running {
+  display: none;
+}
+
+.motion-toggle[aria-pressed="true"] .when-paused {
+  display: block;
+}
+
+.motion-toggle[aria-pressed="true"] i {
+  background: currentColor;
+  box-shadow: none;
+}
+
+.motion-toggle i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -2982,6 +3005,29 @@ footer > div span {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* Nothing starts the animations, so show what they lead to. */
+@media (scripting: none) {
+  .progress-track i {
+    animation: none;
+  }
+
+  .sprite-pet {
+    background-image: url("/spritesheet.webp");
+    background-position: 0 -624px;
+    background-size: 1536px 2288px;
+  }
+
+  .motion-toggle {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-toggle {
+    visibility: hidden;
   }
 }
 
