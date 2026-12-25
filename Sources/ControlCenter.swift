@@ -56,6 +56,69 @@ private final class CompanionProgressBar: NSView {
     }
 }
 
+private extension NSColor {
+    static func panel(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let (red, green, blue, alpha) =
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+        }
+    }
+
+    static let companionCard = panel(light: (1, 0.965, 0.91, 0.72), dark: (0.25, 0.19, 0.17, 0.92))
+    static let companionText = panel(light: (0.37, 0.22, 0.20, 1), dark: (0.98, 0.87, 0.81, 1))
+    static let streakPill = panel(light: (0.86, 0.20, 0.16, 0.10), dark: (1, 0.48, 0.40, 0.24))
+    static let permissionGranted = panel(light: (0.06, 0.39, 0.26, 1), dark: (0.47, 0.87, 0.67, 1))
+    static let permissionMissing = panel(light: (0.58, 0.29, 0.02, 1), dark: (1, 0.77, 0.39, 1))
+}
+
+/// A rounded surface whose colors follow the appearance. A `CGColor` stored in a
+/// layer keeps the light or dark variant that it was created with.
+private final class SurfaceView: NSView {
+    var fill: NSColor { didSet { needsDisplay = true } }
+    var stroke: NSColor { didSet { needsDisplay = true } }
+
+    init(radius: CGFloat, fill: NSColor = .clear, stroke: NSColor = .clear, strokeWidth: CGFloat = 1) {
+        self.fill = fill
+        self.stroke = stroke
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = strokeWidth
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = fill.cgColor
+        layer?.borderColor = stroke.cgColor
+    }
+
+    /// Wraps a short label. A text field draws its text at the top of its frame, so
+    /// it cannot be stretched into a pill itself.
+    func hold(_ label: NSTextField, minimumWidth: CGFloat, height: CGFloat) {
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        let hug = widthAnchor.constraint(equalTo: label.widthAnchor, constant: 20)
+        hug.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            widthAnchor.constraint(greaterThanOrEqualTo: label.widthAnchor, constant: 20),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: minimumWidth),
+            heightAnchor.constraint(equalToConstant: height),
+            hug
+        ])
+    }
+}
+
 struct ControlCenterState: Equatable {
     let scene: PetScene
     let appName: String
@@ -89,10 +152,11 @@ final class ControlCenterController: NSObject {
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
-    private let sceneCard = NSView()
+    private let sceneCard = SurfaceView(radius: 18)
     private let sceneIconLabel = NSTextField(labelWithString: "🌸")
     private let sceneTitleLabel = NSTextField(labelWithString: "陪伴待机")
     private let sceneDetailLabel = NSTextField(labelWithString: "桌面 · 前台 App")
+    private let statusPill = SurfaceView(radius: 10, fill: NSColor(calibratedWhite: 0.18, alpha: 0.94))
     private let statusPillLabel = NSTextField(labelWithString: "自动")
 
     private let pageControl = NSSegmentedControl(
@@ -105,9 +169,10 @@ final class ControlCenterController: NSObject {
     private var companionPage: NSView?
     private var settingsPage: NSView?
 
-    private let companionCard = NSView()
+    private let companionCard = SurfaceView(radius: 16, fill: .companionCard)
     private let levelTitleLabel = NSTextField(labelWithString: "Lv.1 · 初见搭子")
     private let experienceLabel = NSTextField(labelWithString: "陪伴值 0 / 40")
+    private let streakPill = SurfaceView(radius: 10, fill: .streakPill, strokeWidth: 0)
     private let streakLabel = NSTextField(labelWithString: "🌱 今天开始")
     private let progressBar = CompanionProgressBar()
     private let careLabel = NSTextField(labelWithString: "○ 摸摸  ○ 喂食  ○ 夸夸  ○ 抽签")
@@ -196,34 +261,20 @@ final class ControlCenterController: NSObject {
 
         if state.ocrEnabled && state.hasScreenPermission {
             permissionLabel.stringValue = "✓ 当前窗口在本机识别，不保存、不上传"
-            permissionLabel.textColor = NSColor(
-                calibratedRed: 0.08,
-                green: 0.43,
-                blue: 0.29,
-                alpha: 1
-            )
+            permissionLabel.textColor = .permissionGranted
         } else if state.ocrEnabled {
             permissionLabel.stringValue = "需要在系统设置中授予屏幕录制权限"
-            permissionLabel.textColor = NSColor(
-                calibratedRed: 0.68,
-                green: 0.35,
-                blue: 0.03,
-                alpha: 1
-            )
+            permissionLabel.textColor = .permissionMissing
         } else {
             permissionLabel.stringValue = "默认只读取前台 App 名称，无需屏幕权限"
             permissionLabel.textColor = NSColor.secondaryLabelColor
         }
 
         let accent = state.scene.accentColor
-        sceneCard.layer?.backgroundColor = accent.withAlphaComponent(0.10).cgColor
-        sceneCard.layer?.borderColor = accent.withAlphaComponent(0.34).cgColor
-        statusPillLabel.layer?.backgroundColor = NSColor(
-            calibratedWhite: 0.18,
-            alpha: 0.94
-        ).cgColor
-        statusPillLabel.layer?.borderColor = accent.withAlphaComponent(0.75).cgColor
-        companionCard.layer?.borderColor = accent.withAlphaComponent(0.30).cgColor
+        sceneCard.fill = accent.withAlphaComponent(0.10)
+        sceneCard.stroke = accent.withAlphaComponent(0.34)
+        statusPill.stroke = accent.withAlphaComponent(0.75)
+        companionCard.stroke = accent.withAlphaComponent(0.30)
         progressBar.accentColor = accent
 
         updateCompanion(state.companion)
@@ -355,11 +406,6 @@ final class ControlCenterController: NSObject {
     }
 
     private func makeSceneCard() -> NSView {
-        sceneCard.wantsLayer = true
-        sceneCard.layer?.cornerRadius = 18
-        sceneCard.layer?.cornerCurve = .continuous
-        sceneCard.layer?.borderWidth = 1
-        sceneCard.translatesAutoresizingMaskIntoConstraints = false
         sceneCard.setAccessibilityElement(true)
         sceneCard.setAccessibilityRole(.group)
         NSLayoutConstraint.activate([
@@ -376,6 +422,7 @@ final class ControlCenterController: NSObject {
         sceneDetailLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         sceneDetailLabel.textColor = .secondaryLabelColor
         sceneDetailLabel.lineBreakMode = .byTruncatingMiddle
+        sceneDetailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let labels = NSStackView(views: [sceneTitleLabel, sceneDetailLabel])
         labels.orientation = .vertical
@@ -385,28 +432,21 @@ final class ControlCenterController: NSObject {
 
         statusPillLabel.font = NSFont.systemFont(ofSize: 11, weight: .bold)
         statusPillLabel.textColor = .white
-        statusPillLabel.alignment = .center
-        statusPillLabel.wantsLayer = true
-        statusPillLabel.layer?.cornerRadius = 10
-        statusPillLabel.layer?.cornerCurve = .continuous
-        statusPillLabel.layer?.borderWidth = 1
-        statusPillLabel.translatesAutoresizingMaskIntoConstraints = false
         statusPillLabel.setAccessibilityLabel("感知状态")
+        statusPill.hold(statusPillLabel, minimumWidth: 58, height: 24)
 
         sceneCard.addSubview(sceneIconLabel)
         sceneCard.addSubview(labels)
-        sceneCard.addSubview(statusPillLabel)
+        sceneCard.addSubview(statusPill)
         NSLayoutConstraint.activate([
             sceneIconLabel.leadingAnchor.constraint(equalTo: sceneCard.leadingAnchor, constant: 18),
             sceneIconLabel.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor),
             sceneIconLabel.widthAnchor.constraint(equalToConstant: 48),
             labels.leadingAnchor.constraint(equalTo: sceneIconLabel.trailingAnchor, constant: 14),
             labels.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor),
-            labels.trailingAnchor.constraint(lessThanOrEqualTo: statusPillLabel.leadingAnchor, constant: -10),
-            statusPillLabel.trailingAnchor.constraint(equalTo: sceneCard.trailingAnchor, constant: -16),
-            statusPillLabel.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor),
-            statusPillLabel.widthAnchor.constraint(equalToConstant: 58),
-            statusPillLabel.heightAnchor.constraint(equalToConstant: 24)
+            labels.trailingAnchor.constraint(lessThanOrEqualTo: statusPill.leadingAnchor, constant: -10),
+            statusPill.trailingAnchor.constraint(equalTo: sceneCard.trailingAnchor, constant: -16),
+            statusPill.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor)
         ])
         return sceneCard
     }
@@ -414,17 +454,6 @@ final class ControlCenterController: NSObject {
     private func makeCompanionPage() -> NSView {
         let page = NSView()
 
-        companionCard.wantsLayer = true
-        companionCard.layer?.cornerRadius = 16
-        companionCard.layer?.cornerCurve = .continuous
-        companionCard.layer?.borderWidth = 1
-        companionCard.layer?.backgroundColor = NSColor(
-            calibratedRed: 1.0,
-            green: 0.965,
-            blue: 0.91,
-            alpha: 0.72
-        ).cgColor
-        companionCard.translatesAutoresizingMaskIntoConstraints = false
         companionCard.setAccessibilityElement(true)
         companionCard.setAccessibilityRole(.group)
         companionCard.setAccessibilityLabel("陪伴进度")
@@ -439,42 +468,26 @@ final class ControlCenterController: NSObject {
         experienceLabel.translatesAutoresizingMaskIntoConstraints = false
 
         streakLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        streakLabel.alignment = .center
-        streakLabel.wantsLayer = true
-        streakLabel.layer?.backgroundColor = NSColor(
-            calibratedRed: 0.86,
-            green: 0.20,
-            blue: 0.16,
-            alpha: 0.10
-        ).cgColor
-        streakLabel.layer?.cornerRadius = 10
-        streakLabel.translatesAutoresizingMaskIntoConstraints = false
+        streakPill.hold(streakLabel, minimumWidth: 86, height: 22)
 
         progressBar.translatesAutoresizingMaskIntoConstraints = false
 
         careLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        careLabel.textColor = NSColor(
-            calibratedRed: 0.37,
-            green: 0.22,
-            blue: 0.20,
-            alpha: 1
-        )
+        careLabel.textColor = .companionText
         careLabel.lineBreakMode = .byClipping
         careLabel.translatesAutoresizingMaskIntoConstraints = false
 
         companionCard.addSubview(levelTitleLabel)
         companionCard.addSubview(experienceLabel)
-        companionCard.addSubview(streakLabel)
+        companionCard.addSubview(streakPill)
         companionCard.addSubview(progressBar)
         companionCard.addSubview(careLabel)
         NSLayoutConstraint.activate([
             companionCard.heightAnchor.constraint(equalToConstant: 108),
             levelTitleLabel.leadingAnchor.constraint(equalTo: companionCard.leadingAnchor, constant: 16),
             levelTitleLabel.topAnchor.constraint(equalTo: companionCard.topAnchor, constant: 14),
-            streakLabel.trailingAnchor.constraint(equalTo: companionCard.trailingAnchor, constant: -14),
-            streakLabel.centerYAnchor.constraint(equalTo: levelTitleLabel.centerYAnchor),
-            streakLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 86),
-            streakLabel.heightAnchor.constraint(equalToConstant: 22),
+            streakPill.trailingAnchor.constraint(equalTo: companionCard.trailingAnchor, constant: -14),
+            streakPill.centerYAnchor.constraint(equalTo: levelTitleLabel.centerYAnchor),
             experienceLabel.leadingAnchor.constraint(equalTo: levelTitleLabel.leadingAnchor),
             experienceLabel.topAnchor.constraint(equalTo: levelTitleLabel.bottomAnchor, constant: 3),
             progressBar.leadingAnchor.constraint(equalTo: companionCard.leadingAnchor, constant: 16),
