@@ -59,6 +59,7 @@ enum CompanionProgressTests {
 
         streakAcrossDays()
         streakAcrossTimeZones()
+        storesNoTimeOfDay()
         brokenPreferences()
     }
 
@@ -111,6 +112,35 @@ enum CompanionProgressTests {
         expectEqual(completeDay(newYork, at: date("2026-12-27T12:00:00-05:00")).after.streak, 2, "The streak must grow again")
     }
 
+    private static func storesNoTimeOfDay() {
+        // PRIVACY.md promises that no point in time is stored.
+        let defaults = InMemoryDefaults()
+        let store = CompanionStore(defaults: defaults, calendar: calendar("Asia/Shanghai"))
+        let done = completeDay(store, at: date("2026-12-22T10:07:00+08:00"))
+        expect(done.after.totalExperience == 43, "A full day is worth 15 + 4 × 2 + 20")
+        expectEqual(store.record(.fortune, at: date("2026-12-22T10:08:00+08:00")).after.totalExperience, 46, "The bonus is paid once a day")
+        expectEqual(defaults.object(forKey: "companion.lastCompletedDay") as? String, "2026-12-22", "Only the day may be stored")
+
+        // Almost two days later in hours, but the very next day on the calendar.
+        let newYork = CompanionStore(defaults: defaults, calendar: calendar("America/New_York"))
+        expectEqual(completeDay(newYork, at: date("2026-12-23T21:00:00-05:00")).after.streak, 2, "Travel must not cost a day")
+
+        // 1.4.1 stored the moment itself.
+        let old = InMemoryDefaults()
+        old.set(date("2026-12-24T23:59:00+08:00"), forKey: "companion.lastCompletedDay")
+        old.set(9, forKey: "companion.streak")
+        let upgraded = CompanionStore(defaults: old, calendar: calendar("Asia/Shanghai"))
+        expectEqual(old.object(forKey: "companion.lastCompletedDay") as? String, "2026-12-24", "An update must remove the stored time")
+        expectEqual(completeDay(upgraded, at: date("2026-12-25T08:00:00+08:00")).after.streak, 10, "An update must keep the streak")
+
+        // Years are counted differently in the Buddhist calendar, days are not.
+        var thai = Calendar(identifier: .buddhist)
+        thai.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+        let bangkok = CompanionStore(defaults: InMemoryDefaults(), calendar: thai)
+        for day in ["2028-02-28", "2028-02-29"] { completeDay(bangkok, at: date("\(day)T12:00:00+07:00")) }
+        expectEqual(completeDay(bangkok, at: date("2028-03-01T12:00:00+07:00")).after.streak, 3, "A leap day is a day in every calendar")
+    }
+
     private static func brokenPreferences() {
         let defaults = InMemoryDefaults()
         for value in [-50, Int.max, Int.min] {
@@ -118,6 +148,7 @@ enum CompanionProgressTests {
                 defaults.set(value, forKey: key)
             }
             defaults.set(["pat", "nonsense"], forKey: "companion.dailyCare")
+            defaults.set("yesterday-ish", forKey: "companion.lastCompletedDay")
             let store = CompanionStore(defaults: defaults, calendar: calendar("UTC"))
             let after = completeDay(store, at: date("2026-12-25T12:00:00Z")).after
             expect(after.experienceInLevel >= 0 && after.streak == 1 && (0...1).contains(after.levelProgress),

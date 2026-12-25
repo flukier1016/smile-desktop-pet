@@ -117,6 +117,10 @@ final class CompanionStore {
     ) {
         self.defaults = defaults
         self.calendar = calendar
+        // Versions before 1.5.0 stored the exact time, which nobody needs to know.
+        if let date = defaults.object(forKey: Key.lastCompletedDay) as? Date {
+            defaults.set(dayStamp(for: date), forKey: Key.lastCompletedDay)
+        }
     }
 
     func snapshot(at date: Date = Date()) -> CompanionSnapshot {
@@ -227,18 +231,33 @@ final class CompanionStore {
         // the future. Neither is a missed day, and neither is a new one.
         let isNewDay = daysSinceCompletion(at: date) ?? 1 >= 1
         defaults.set(max(1, currentStreak(at: date) + (isNewDay ? 1 : 0)), forKey: Key.streak)
-        defaults.set(date, forKey: Key.lastCompletedDay)
+        defaults.set(dayStamp(for: date), forKey: Key.lastCompletedDay)
     }
 
+    /// Counts calendar days, not hours: a day finished in Shanghai and the next one
+    /// finished in New York are neighbors, although almost two days lie between them.
     private func daysSinceCompletion(at date: Date) -> Int? {
-        guard let last = defaults.object(forKey: Key.lastCompletedDay) as? Date else { return nil }
-        return calendar.dateComponents(
-            [.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: date)
-        ).day
+        guard let last = defaults.string(forKey: Key.lastCompletedDay).flatMap(Self.dayNumber),
+              let today = Self.dayNumber(dayStamp(for: date)) else { return nil }
+        return today - last
+    }
+
+    private static func dayNumber(_ stamp: String) -> Int? {
+        let parts = stamp.split(separator: "-").compactMap { Int($0) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard parts.count == 3,
+              let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else {
+            return nil
+        }
+        return Int((day.timeIntervalSince1970 / 86_400).rounded())
     }
 
     private func dayStamp(for date: Date) -> String {
-        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        // The person's own calendar may count its years differently.
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let components = gregorian.dateComponents([.year, .month, .day], from: date)
         return String(
             format: "%04d-%02d-%02d",
             components.year ?? 0,
