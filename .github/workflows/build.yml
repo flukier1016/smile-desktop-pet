@@ -45,5 +45,5 @@ jobs:
         run: pnpm lint
       - name: Typecheck, build, and prerender
         run: pnpm build
-      - name: Test HTTP delivery and compression
+      - name: Test HTTP delivery, and the page in Chrome
         run: pnpm test

@@ -168,8 +168,7 @@ function SceneShowcase() {
             <h2>她知道你在忙什么。</h2>
           </div>
           <p>
-            默认只读取前台 App；可选本地 OCR 会在内存中识别当前窗口，
-            把你的桌面切换成恰到好处的陪伴现场。
+            默认只读取前台 App；可选本地 OCR 会在内存中识别当前窗口，把你的桌面切换成恰到好处的陪伴现场。
           </p>
         </div>
 
@@ -403,8 +402,7 @@ function LandingContent() {
           </div>
           <h2>不是养成任务。<br />是每天的一小圈。</h2>
           <p>
-            摸摸、喂食、夸夸、抽一支今日签。四件小事会留下经验、连续天数和关系等级，
-            所有记录都只属于这台 Mac。
+            摸摸、喂食、夸夸、抽一支今日签。四件小事会留下经验、连续天数和关系等级，所有记录都只属于这台 Mac。
           </p>
 
           <div className="daily-list">
@@ -492,8 +490,7 @@ function LandingContent() {
         <div className="security-heading">
           <h2>安全靠可验证，<br />不靠一句“放心”。</h2>
           <p>
-            权限边界、源码门禁、供应链和发布校验全部公开。
-            做到什么就写什么，尚未做到的也明确告诉你。
+            权限边界、源码门禁、供应链和发布校验全部公开。做到什么就写什么，尚未做到的也明确告诉你。
           </p>
         </div>
 
@@ -565,8 +562,7 @@ function LandingContent() {
           </span>
           <h2>她甚至能住进<br />你的 Codex。</h2>
           <p>
-            一整套官方自定义接口兼容的 88 帧肉鱼皮肤：待机、奔跑、专注、报错、庆祝，
-            再加上暖白与墨棕主题。
+            一整套官方自定义接口兼容的 88 帧肉鱼皮肤：待机、奔跑、专注、报错、庆祝，再加上暖白与墨棕主题。
           </p>
           <a className="text-link" href={`${GITHUB_URL}/tree/main/CodexSkin`} target="_blank" rel="noreferrer">
             查看一键安装方式

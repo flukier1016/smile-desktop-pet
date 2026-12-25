@@ -232,7 +232,6 @@ main {
 .hero-copy {
   position: relative;
   z-index: 4;
-  padding-left: max(0px, calc((100vw - 1440px) / 2));
 }
 
 .eyebrow {
@@ -266,7 +265,7 @@ main {
   max-width: 690px;
   margin: 0;
   color: var(--ink);
-  font-size: clamp(62px, 5.4vw, 88px);
+  font-size: clamp(62px, 5.4vw, 84px);
   font-weight: 950;
   line-height: 0.99;
   letter-spacing: -0.072em;
@@ -647,6 +646,7 @@ main {
 .speech-bubble strong {
   font-size: 13px;
   line-height: 1.55;
+  text-wrap: balance;
 }
 
 .mini-panel {
@@ -828,6 +828,7 @@ main {
 }
 
 .statement-copy p {
+  text-wrap: balance;
   margin: 0;
   color: #29211d;
   font-size: clamp(38px, 5.2vw, 74px);
@@ -930,6 +931,7 @@ main {
 .codex-copy h2,
 .final-copy h2 {
   margin: 20px 0 0;
+  text-wrap: balance;
   font-size: clamp(48px, 5vw, 72px);
   font-weight: 930;
   line-height: 1.06;
@@ -1781,6 +1783,7 @@ main {
 }
 
 .signing-boundary > span {
+  justify-self: start;
   padding: 7px 9px;
   border-radius: 6px;
   color: #fff;
@@ -2052,6 +2055,7 @@ main {
   left: 25%;
   width: min(43vw, 570px);
   height: auto;
+  transform: translateX(-50%);
   filter: drop-shadow(0 35px 25px rgba(73, 19, 15, 0.28));
   animation: petBreathe 4.5s ease-in-out infinite;
 }
@@ -2286,7 +2290,7 @@ footer > div span {
   }
 
   .hero-copy h1 {
-    font-size: clamp(56px, 6.3vw, 74px);
+    font-size: clamp(50px, 5.6vw, 74px);
   }
 
   .hero-stage-wrap {
@@ -2305,6 +2309,10 @@ footer > div span {
   .companion-section,
   .codex-section {
     gap: 5vw;
+  }
+
+  .companion-section {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   }
 
   .privacy-pipeline {
@@ -2329,7 +2337,6 @@ footer > div span {
 
   .hero-copy {
     width: min(680px, 100%);
-    padding-left: 0;
   }
 
   .hero-copy h1 {
@@ -2462,9 +2469,10 @@ footer > div span {
   }
 
   .final-section {
-    min-height: 950px;
+    min-height: 0;
+    flex-direction: column;
     align-items: flex-start;
-    padding: 110px 36px;
+    padding: 110px 36px 0;
   }
 
   .final-copy {
@@ -2473,11 +2481,12 @@ footer > div span {
   }
 
   .final-pet {
-    right: auto;
-    bottom: -185px;
+    position: relative;
+    bottom: auto;
     left: 50%;
+    order: 1;
     width: min(520px, 70vw);
-    transform: translateX(-50%);
+    margin: 26px 0 -185px;
   }
 
   footer {
@@ -2531,7 +2540,7 @@ footer > div span {
   }
 
   .hero-copy h1 {
-    font-size: clamp(43px, 12.6vw, 56px);
+    font-size: clamp(40px, 12.6vw, 56px);
     line-height: 1.01;
     letter-spacing: -0.065em;
   }
@@ -2696,7 +2705,7 @@ footer > div span {
   .companion-copy h2,
   .privacy-heading h2,
   .codex-copy h2 {
-    font-size: 43px;
+    font-size: clamp(32px, 10.6vw, 43px);
   }
 
   .section-heading p,
@@ -2874,7 +2883,7 @@ footer > div span {
   }
 
   .security-heading h2 {
-    font-size: 42px;
+    font-size: clamp(32px, 10.6vw, 42px);
   }
 
   .release-integrity,
@@ -2919,17 +2928,16 @@ footer > div span {
   }
 
   .final-section {
-    min-height: 820px;
-    padding: 88px 20px;
+    padding: 88px 20px 0;
   }
 
   .final-copy h2 {
-    font-size: 64px;
+    font-size: clamp(50px, 17vw, 64px);
   }
 
   .final-pet {
-    bottom: -110px;
     width: min(430px, 82vw);
+    margin-bottom: -110px;
   }
 
   .final-copy .button {

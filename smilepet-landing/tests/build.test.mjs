@@ -11,6 +11,7 @@ test('production HTML contains the product and download link before JavaScript e
   assert.doesNotMatch(html, /<div id="root"><\/div>/)
   assert.equal((html.match(/data-scene-index=/g) || []).length, 4)
   assert.doesNotMatch(html, /src="\/spritesheet.webp"/, 'The large sprite must remain lazy')
+  assert.doesNotMatch(html, /[\u4e00-\u9fff，。；：] [\u4e00-\u9fff]/, 'A line break in the source must not leave a gap in a Chinese sentence')
 })
 
 test('production JavaScript stays under 16 KiB without shipping the template runtime', async () => {
