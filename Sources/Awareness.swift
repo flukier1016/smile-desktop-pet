@@ -228,10 +228,10 @@ enum PetScene: String, CaseIterable {
     ]
 }
 
+/// The menu keeps the last one, even during a pause. So it holds no text of a window.
 struct AwarenessSnapshot {
     let appName: String
     let bundleIdentifier: String
-    let windowTitle: String
     /// What the window contributed, or nil if only the app was looked at.
     let evidence: WindowEvidence?
     let idleSeconds: TimeInterval
@@ -309,7 +309,7 @@ final class AwarenessEngine {
     private let reader: Reader
     private let now: () -> Date
     private let defaults: UserDefaults
-    private var timer: Timer?
+    private(set) var timer: Timer?
     private var appChangeWork: DispatchWorkItem?
     private var applicationObserver: NSObjectProtocol?
     private var scanState = OCRScanState()
@@ -538,7 +538,8 @@ final class AwarenessEngine {
     }
 
     private func finish(_ request: OCRScanState.Request, with result: WindowReading, from application: ForegroundApp) {
-        lastReadingTook = max(0, min(30, now().timeIntervalSince(request.startedAt)))
+        // A lost capture that turns up after all says nothing about the speed of the Mac.
+        if scanState.inFlight == request { lastReadingTook = max(0, min(30, now().timeIntervalSince(request.startedAt))) }
         if scanState.complete(request), isRunning, isEnabled, !isSuspended, !isPaused,
            manualScene == nil, externalFrontmostApplication() == application, hasScreenCapturePermission {
             reading = result
@@ -552,12 +553,12 @@ final class AwarenessEngine {
         let date = now()
         let snapshot = AwarenessSnapshot(
             appName: application?.name ?? "桌面", bundleIdentifier: application?.bundleIdentifier ?? "",
-            windowTitle: reading.title, evidence: evidence,
+            evidence: evidence,
             idleSeconds: idle, activeDuration: date.timeIntervalSince(workStarted), capturedAt: date
         )
         let scene = AwarenessClassifier.classify(
             appName: snapshot.appName, bundleIdentifier: snapshot.bundleIdentifier,
-            windowTitle: snapshot.windowTitle, ocrText: reading.text,
+            windowTitle: reading.title, ocrText: reading.text,
             idleSeconds: snapshot.idleSeconds, activeDuration: snapshot.activeDuration,
             hour: Calendar.current.component(.hour, from: date)
         )

@@ -145,7 +145,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// Counts walks, so that the end of an old one does not stop a new one.
     private var walk = 0
     private(set) var awarenessEngine: AwarenessEngine!
-    private(set) var controlCenter: ControlCenterController?
+    private var controlCenter: ControlCenterController?
     private let companionStore: CompanionStore
     private(set) var currentScene: PetScene = .companion
     private var lastAwarenessSnapshot: AwarenessSnapshot?

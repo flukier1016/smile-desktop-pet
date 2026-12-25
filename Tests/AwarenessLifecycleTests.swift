@@ -24,6 +24,8 @@ enum AwarenessLifecycleTests {
         pausesAndPreviews()
         lostCaptures()
         callsGoOnBehindTheSlides()
+        looksByItself()
+        overlooksItsOwnWindows()
     }
 
     /// An engine with a clock and a person that the test controls.
@@ -225,7 +227,7 @@ enum AwarenessLifecycleTests {
         desk.wait(15)
         expectEqual(desk.scenes.last, .away, "Nobody watches for half an hour without moving")
         desk.wait(15)
-        expectEqual(desk.snapshots.last?.windowTitle, "", "Nothing may be remembered while the person is away")
+        expect(desk.snapshots.last?.evidence == nil, "Nothing may be remembered while the person is away")
         desk.engine.stop()
     }
 
@@ -253,7 +255,7 @@ enum AwarenessLifecycleTests {
         reader.time += 0.1
         let before = reader.snapshots.count
         expectSoon({ reader.snapshots.count > before }, "A pause must end without anybody asking")
-        expectEqual(reader.snapshots.last?.windowTitle, "", "A pause must forget what was read before")
+        expect(reader.snapshots.last?.evidence == nil, "A pause must forget what was read before")
         reader.engine.stop()
     }
 
@@ -270,6 +272,18 @@ enum AwarenessLifecycleTests {
         desk.wait(31)
         expectEqual(desk.scenes.last, .debugging, "One capture that never reports back must not end recognition")
         desk.engine.stop()
+
+        // The lost capture turns up after all.
+        let late = Desk(xcode, ocr: true)
+        late.answers = false
+        late.wait(8)
+        late.answers = true
+        late.wait(61)
+        let answered = late.looks.count
+        late.answer()
+        late.wait(8)
+        expectEqual(late.looks.count, answered + 1, "One lost capture must not slow down the ones after it")
+        late.engine.stop()
 
         let slow = Desk(xcode, ocr: true)
         slow.answers = false
@@ -371,6 +385,58 @@ enum AwarenessLifecycleTests {
         pump()
         expect(snapshots.last!.evidence != nil, "OCR must work again after a restart")
         engine.stop()
+    }
+
+    private static func looksByItself() {
+        func next(_ desk: Desk) -> TimeInterval { desk.engine.timer?.fireDate.timeIntervalSinceNow ?? 0 }
+        let desk = Desk(music)
+        expect((14...15).contains(next(desk)), "Without another app coming to the front, a look every 15 seconds")
+        desk.lowPower = true
+        desk.wait(1)
+        expect((29...30).contains(next(desk)), "And every 30 seconds in Low Power Mode")
+
+        // macOS says when another app comes to the front.
+        let center = NSWorkspace.shared.notificationCenter
+        func activate(_ application: ForegroundApp) {
+            desk.application = application
+            center.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        }
+        let seen = desk.snapshots.count
+        [xcode, safari, wechat].forEach(activate)
+        expectSoon({ desk.snapshots.count > seen }, "A switch must be noticed at once")
+        pump(0.2)
+        expectEqual(desk.snapshots.count, seen + 1, "Going through apps quickly is one switch")
+        expectEqual(desk.snapshots.last?.appName, "微信", "The app that stays in front counts")
+
+        for (what, change) in [
+            ("a pause", { desk.engine.pause(for: 600) }), ("a preview", { desk.engine.preview(.music) }),
+            ("the switch off", { desk.engine.setEnabled(false) })
+        ] as [(String, () -> Void)] {
+            change()
+            let before = desk.snapshots.count
+            activate(xcode)
+            pump(0.2)
+            expectEqual(desk.snapshots.count, before, "No look during \(what)")
+            desk.engine.setEnabled(true)
+        }
+        desk.engine.stop()
+        expect(desk.engine.timer == nil, "Nothing may go on after the end")
+        let last = desk.snapshots.count
+        activate(safari)
+        pump(0.2)
+        expectEqual(desk.snapshots.count, last, "Nor may another app start it again")
+    }
+
+    /// Opening the control center must not make the pet watch itself.
+    private static func overlooksItsOwnWindows() {
+        let desk = Desk(xcode, ocr: true)
+        let looks = desk.looks.count
+        desk.application = app("肉鱼桌宠", "com.local.smile-desktop-pet", ProcessInfo.processInfo.processIdentifier)
+        desk.wait(8)
+        expectEqual(desk.snapshots.last?.appName, "Xcode", "The app behind the control center counts")
+        expectEqual(desk.looks.count, looks + 1, "It is still looked at")
+        expectEqual(desk.looks.last?.pid, xcode.processIdentifier, "And not the pet")
+        desk.engine.stop()
     }
 
     private static func callsGoOnBehindTheSlides() {
