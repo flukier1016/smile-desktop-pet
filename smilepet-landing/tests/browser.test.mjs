@@ -490,14 +490,25 @@ test('no headline ends with a stray character', options, async (context) => {
   }
 })
 
-test('the page is complete without JavaScript', options, async (context) => {
-  const { run } = await open(context, { scripts: false })
-  assert.deepEqual(await run(() => ({
-    title: document.querySelector('h1').checkVisibility(),
-    progress: document.querySelector('.progress-track i').getBoundingClientRect().width > 100,
-    codexPet: getComputedStyle(document.querySelector('.sprite-pet')).backgroundImage.includes('spritesheet.webp'),
-    uselessButton: getComputedStyle(document.querySelector('.motion-toggle')).visibility,
-  })), { title: true, progress: true, codexPet: true, uselessButton: 'hidden' })
+test('without JavaScript, the page shows everything and no button that does nothing', options, async (context) => {
+  const { resize, run } = await open(context, { scripts: false })
+  for (const width of [390, 820, 1000, 1366]) {
+    await resize(width)
+    assert.deepEqual(await run(() => {
+      const console = document.querySelector('.scene-console')
+      const [main, aside] = ['.console-main', '.console-aside'].map((part) => document.querySelector(part).getBoundingClientRect().width)
+      return {
+        title: document.querySelector('h1').checkVisibility(),
+        progress: document.querySelector('.progress-track i').getBoundingClientRect().width > 100,
+        codexPet: getComputedStyle(document.querySelector('.sprite-pet')).backgroundImage.includes('spritesheet.webp'),
+        buttons: [...document.querySelectorAll('button')].filter((button) => button.checkVisibility({ visibilityProperty: true })).length,
+        // The room of the buttons may not stay empty, or go to the wrong part.
+        empty: Math.round(console.clientWidth - main - aside),
+        isWide: main > aside && main > 300,
+        cutOff: console.scrollWidth - console.clientWidth,
+      }
+    }), { title: true, progress: true, codexPet: true, buttons: 0, empty: 0, isWide: true, cutOff: 0 }, `At ${width} px`)
+  }
 })
 
 test('on paper, the bar is full and the navigation covers nothing', options, async (context) => {

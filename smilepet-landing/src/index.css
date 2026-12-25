@@ -3066,8 +3066,16 @@ html[data-motion="paused"] .progress-track i {
   }
 }
 
-/* Nothing starts the animations, so show what they lead to. */
+/* Nothing starts the animations, so show what they lead to. And nothing listens to buttons. */
 @media (scripting: none) {
+  .scene-tabs {
+    display: none;
+  }
+
+  .scene-console {
+    grid-template-columns: minmax(0, 1fr) fit-content(270px);
+  }
+
   .sprite-pet {
     background-image: url("/spritesheet.webp");
     background-position: 0 -624px;
