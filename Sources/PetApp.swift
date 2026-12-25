@@ -53,6 +53,11 @@ struct PetSystem {
     }
     var show: (NSPanel) -> Void = { $0.orderFrontRegardless() }
     var hide: (NSPanel) -> Void = { $0.orderOut(nil) }
+    /// Unlike the pet, the control center comes to the front of all apps.
+    var present: (NSPanel) -> Void = {
+        NSApp.activate(ignoringOtherApps: true)
+        $0.makeKeyAndOrderFront(nil)
+    }
     var ask: (NSAlert) -> NSApplication.ModalResponse = {
         NSApp.activate(ignoringOtherApps: true)
         return $0.runModal()
@@ -140,7 +145,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// Counts walks, so that the end of an old one does not stop a new one.
     private var walk = 0
     private(set) var awarenessEngine: AwarenessEngine!
-    private var controlCenter: ControlCenterController?
+    private(set) var controlCenter: ControlCenterController?
     private let companionStore: CompanionStore
     private(set) var currentScene: PetScene = .companion
     private var lastAwarenessSnapshot: AwarenessSnapshot?
@@ -267,7 +272,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         addMenuItem("✨ 打开控制中心…", action: #selector(showControlCenter), to: menu)
         let companionItem = NSMenuItem(
             title: companionMenuTitle(),
-            action: #selector(showControlCenter),
+            action: #selector(showCompanionPage),
             keyEquivalent: ""
         )
         companionItem.target = self
@@ -326,7 +331,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         addMenuItem("✨ 打开控制中心…", action: #selector(showControlCenter), to: menu)
         let companionItem = NSMenuItem(
             title: companionMenuTitle(),
-            action: #selector(showControlCenter),
+            action: #selector(showCompanionPage),
             keyEquivalent: ""
         )
         companionItem.target = self
@@ -336,7 +341,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         addMenuItem("🍪 喂她一口", action: #selector(feed), to: menu)
         addMenuItem("✨ 夸夸她", action: #selector(praise), to: menu)
         addMenuItem("🔮 今日小运气", action: #selector(fortune), to: menu)
-        addMenuItem("🐾 出去散个步", action: #selector(takeAWalk), to: menu)
+        addMenuItem("👟 出去散个步", action: #selector(takeAWalk), to: menu)
         addSizeSubmenu(to: menu)
         addAwarenessSubmenu(to: menu)
         menu.addItem(.separator())
@@ -700,6 +705,10 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         presentControlCenter(preferCompanionPage: false)
     }
 
+    @objc private func showCompanionPage() {
+        presentControlCenter(preferCompanionPage: true)
+    }
+
     private func presentControlCenter(preferCompanionPage: Bool) {
         if controlCenter == nil {
             let controller = ControlCenterController()
@@ -746,7 +755,8 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
         controlCenter?.show(
             state: makeControlCenterState(),
-            preferCompanionPage: preferCompanionPage
+            preferCompanionPage: preferCompanionPage,
+            present: system.present
         )
     }
 
@@ -783,7 +793,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let key = "didShowCompanionWelcomeV140"
         guard !defaults.bool(forKey: key) else { return }
         defaults.set(true, forKey: key)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+        _ = after(0.9) { [weak self] in
             guard let self else { return }
             self.presentControlCenter(preferCompanionPage: true)
             self.petView.showMessage(
@@ -951,7 +961,8 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc func takeAWalk() {
         guard let screen = panel.screen ?? NSScreen.main else { return }
-        let target = PetPlacement.stroll(for: panel.frame.size, in: screen.visibleFrame)
+        let size = scaledWindowSize(for: petScale)
+        let target = PetPlacement.stroll(for: size, in: screen.visibleFrame)
         let update = recordCompanion(.walk)
         showInteractionMessage(
             "出发！换个地方摸鱼～",
@@ -970,7 +981,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             context.duration = 1.4
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             // Only the whole frame can be animated. `setFrameOrigin` does nothing here.
-            panel.animator().setFrame(NSRect(origin: target, size: panel.frame.size), display: true)
+            panel.animator().setFrame(NSRect(origin: target, size: size), display: true)
         } completionHandler: { [weak self] in
             guard let self, self.walk == current else { return }
             self.petView.walking = false
@@ -984,9 +995,11 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         guard petView.walking else { return }
         walk += 1
         petView.walking = false
+        // Halfway, AppKit has rounded the size as well.
+        let frame = NSRect(origin: panel.frame.origin, size: scaledWindowSize(for: petScale))
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
-            panel.animator().setFrame(panel.frame, display: true)
+            panel.animator().setFrame(frame, display: true)
         }
         savePosition()
     }
@@ -1123,9 +1136,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         findMenuItem(tag: 312, in: menu)?.state = abs(awarenessEngine.ocrInterval - 15) < 0.5 ? .on : .off
         findMenuItem(tag: 313, in: menu)?.state = abs(awarenessEngine.ocrInterval - 30) < 0.5 ? .on : .off
         findMenuItem(tag: 401, in: menu)?.title = companionMenuTitle()
-        if controlCenter?.isVisible == true {
-            controlCenter?.update(makeControlCenterState())
-        }
+        controlCenter?.update(makeControlCenterState())
     }
 
     private func findMenuItem(tag: Int, in menu: NSMenu) -> NSMenuItem? {

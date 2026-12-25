@@ -154,8 +154,6 @@ final class ControlCenterController: NSObject {
     private var panel: NSPanel?
     private var lastState: ControlCenterState?
 
-    var isVisible: Bool { panel?.isVisible ?? false }
-
     private let sceneCard = SurfaceView(radius: 18)
     private let sceneIconLabel = NSTextField(labelWithString: "🌸")
     private let sceneTitleLabel = NSTextField(labelWithString: "陪伴待机")
@@ -220,28 +218,25 @@ final class ControlCenterController: NSObject {
         return panel
     }
 
-    func show(state: ControlCenterState, preferCompanionPage: Bool = false) {
-        prepare(state: state)
+    func show(state: ControlCenterState, preferCompanionPage: Bool, present: (NSPanel) -> Void) {
+        let panel = prepare(state: state)
         if preferCompanionPage {
             pageControl.selectedSegment = 0
             updateVisiblePage()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        if let panel {
-            let mouseLocation = NSEvent.mouseLocation
-            let screen = NSScreen.screens.first(where: {
-                NSMouseInRect(mouseLocation, $0.frame, false)
-            }) ?? NSScreen.main
-            if let visible = screen?.visibleFrame {
-                panel.setFrameOrigin(NSPoint(
-                    x: visible.midX - panel.frame.width / 2,
-                    y: visible.midY - panel.frame.height / 2
-                ))
-            } else {
-                panel.center()
-            }
+        let mouseLocation = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: {
+            NSMouseInRect(mouseLocation, $0.frame, false)
+        }) ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(
+                x: visible.midX - panel.frame.width / 2,
+                y: visible.midY - panel.frame.height / 2
+            ))
+        } else {
+            panel.center()
         }
-        panel?.makeKeyAndOrderFront(nil)
+        present(panel)
     }
 
     func update(_ state: ControlCenterState, force: Bool = false) {
@@ -515,7 +510,7 @@ final class ControlCenterController: NSObject {
                 makeCompanionButton("🔮 今日签", action: #selector(fortunePressed))
             ],
             [
-                makeCompanionButton("🐾 散步", action: #selector(walkPressed)),
+                makeCompanionButton("👟 散步", action: #selector(walkPressed)),
                 makeCompanionButton("🎉 庆祝", action: #selector(celebratePressed))
             ]
         ])
