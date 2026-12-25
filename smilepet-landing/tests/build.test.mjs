@@ -17,13 +17,16 @@ test('production HTML contains the product and download link before JavaScript e
   assert.doesNotMatch(html, /[\u4e00-\u9fff，。；：] [\u4e00-\u9fff]/, 'A line break in the source must not leave a gap in a Chinese sentence')
 })
 
-test('the download is the latest version that is out', async () => {
+test('every download is the same version, and one that is out', async () => {
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
   const changes = await readFile(new URL('../../CHANGELOG.md', import.meta.url), 'utf8')
-  const [, latest] = changes.match(/^## ([\d.]+) - \d{4}-/m)
+  const released = [...changes.matchAll(/^## ([\d.]+) - \d{4}-/gm)].map((match) => match[1])
   const downloads = [...html.matchAll(/releases\/download\/v([\d.]+)\/[A-Za-z]+-v([\d.]+?)(?=[-.][a-zA-Z])/g)].map((match) => match.slice(1))
   assert.ok(downloads.length > 0)
-  assert.deepEqual(new Set(downloads.flat()), new Set([latest]))
+  const [version, ...others] = new Set(downloads.flat())
+  assert.deepEqual(others, [])
+  // The changelog gets its date first. The page follows once the files can be downloaded.
+  assert.ok(released.slice(0, 2).includes(version), `v${version}, but the newest versions are ${released.slice(0, 2).join(' and ')}`)
 })
 
 test('production JavaScript stays under 16 KiB without shipping the template runtime', async () => {
