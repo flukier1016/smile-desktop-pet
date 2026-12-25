@@ -225,13 +225,17 @@ enum WindowReaderTests {
 
     /// Scripts of teams that speak Chinese put the output of a tool behind their own words.
     private static func mixedLines() {
-        for (result, wanted) in [
-            ("构建失败：npm failed with code 1", .debugging), ("部署失败：failed to push some refs", .debugging),
-            ("测试结果：24 passed, 0 failed", .success), ("所有测试通过（24 passed, 0 failed）", .success)
-        ] as [(String, PetScene)] {
+        for (result, wanted, points) in [
+            ("构建失败：npm failed with code 1", .debugging, 12), ("部署失败：failed to push some refs", .debugging, 12),
+            ("测试结果：24 passed, 0 failed", .success, 12), ("所有测试通过（24 passed, 0 failed）", .success, 12),
+            // Here the first reading is "Qfailures".
+            ("全部通过了，0 failures", .success, 11)
+        ] as [(String, PetScene, CGFloat)] {
+            let lines = ["me@mac pet % ./check.sh", "正在编译视图控制器，请稍候", "Compiling module 7 of the package", result, "", "me@mac pet % "]
             let image = window(NSSize(width: 620, height: 270)) { height in
-                for (row, line) in ["me@mac pet % ./check.sh", "正在编译视图控制器，请稍候", result, "me@mac pet % "].enumerated() {
-                    draw(line, at: NSPoint(x: 8, y: height - 60 - CGFloat(row) * 18), .monospacedSystemFont(ofSize: 12, weight: .regular))
+                for (row, line) in lines.enumerated() {
+                    draw(line, at: NSPoint(x: 8, y: height - 60 - CGFloat(row) * points * 1.5),
+                        .monospacedSystemFont(ofSize: points, weight: .regular))
                 }
             }
             expectEqual(scene(of: "终端", "com.apple.Terminal", image, height: 270, .text), wanted, "“\(result)” in a terminal")

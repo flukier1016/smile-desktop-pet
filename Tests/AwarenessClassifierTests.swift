@@ -199,6 +199,7 @@ enum AwarenessClassifierTests {
         "• Tests failed on CI", "• Build failed: missing module", "• 构建失败：缺少依赖", "• Deployment failed", "o Build failed", "② Tests failed on CI", "Open: • Build failed",
         // "Not" and "fixed" belong to something else here.
         "未找到模块导致编译失败", "依赖未安装导致构建失败。", "无法连接服务器导致部署失败", "网络不通导致安装失败", "因为没有权限部署失败", "由于没有安装依赖构建失败",
+        "安装失败：0x80070005", "部署失败：05:12:33 超时", "构建失败：0.5s 后退出", "测试失败： 06 9нн",
         "解决冲突后编译失败", "没想到报错了", "若干测试失败", "修改后仍有 2 个测试失败", "2 个测试失败，待修复", "还有 2 个错误需要修复", "当前构建失败",
         "I ran it without the flag and the build failed", "I fixed the import. The build failed again.", "After 3 minutes the build failed", "Ran `npm test`: 2 tests failed"
     ]

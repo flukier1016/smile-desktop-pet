@@ -305,9 +305,11 @@ enum AwarenessClassifier {
 
     /// "1,204", but not the "5," of "Tests run: 5, Failures: 0".
     private static let some = "(?<![0-9.])[1-9][0-9]*(?:,[0-9]{3})*(?![0-9])"
+    /// Neither the start of a time nor of a code like 0x80070005.
+    private static let zero = "0(?![0-9]|x[0-9a-f]|[:.][0-9])"
     /// Vision takes a slashed zero for one of these signs as well, or for two in a row. They
     /// only mean zero between a tool's words: at the start of a line, "•" begins a list.
-    private static let none = "(?:(?<![0-9.])0(?: [)|il](?= ))?(?![0-9]|\\.[0-9])"
+    private static let none = "(?:(?<![0-9.])\(zero)(?: [)|il](?= ))?"
         + "|[obdpqe@ø•②](?=(?: [)|il])? (?-i:fail|errors?\\b|tests? fail|□))(?<=(?:[,;(|，；（] {0,8}|\\bwith ).)(?: [)|il])?"
         + "|[obdpqe@ø•②](?=\\s*(?:$|[\\t,;，；]))(?<=(?:\\bfail {1,4}|\\b(?:failed|failures|errors)(?:[:：] {0,8}| )).)"
         + "|\(start)[obdpqe@ø•②](?= (?-i:failures?|errors?), [0-9]))"
@@ -345,7 +347,7 @@ enum AwarenessClassifier {
         "\\b(?:build|compilation|tests?|deployment) failed\\b(?! out of)", "\\bfailed to compile\\b", "报错(?:了|[:：] ?\\S)",
         "失败(?:数|用例|测试)?[:：]?\\s*\(some)(?! ?次)",
         "\(some) ?(?:个|项|条)?(?:测试|用例|检查)?(?:失败|未通过|没有?通过|不通过)",
-        "(?:编译|构建|测试|部署|运行|生成|打包|安装)(?:失败|出错)(?![:：]? ?0)(?! ?(?:时|后|的|就|则|会|也|或|和|率|原因|处理|重试|通知))",
+        "(?:编译|构建|测试|部署|运行|生成|打包|安装)(?:失败|出错)(?![:：]? ?\(zero))(?! ?(?:时|后|的|就|则|会|也|或|和|率|原因|处理|重试|通知))",
         "测试(?:未|没有?|不)(?:全部)?通过", "(?:有|发现|共|[，,:：\\s]|^)\(some) ?个错误", "(?:发生|出现|抛出)了?(?:未知|意外)?异常[:：]"
     ].joined(separator: "|"), .caseInsensitive)
 
@@ -416,9 +418,10 @@ enum AwarenessClassifier {
     private static let passedAlone = regex("^\\W*[0-9]+ passed(?: \\([0-9.]+m?s\\))?\\s*$")
     private static let failedAlone = regex("^\\W*[0-9]+ failed\\s*$")
 
-    /// Whether a line of a window is worth a second look, because its numbers matter.
+    /// Whether a line of a window is worth a second look, because its numbers matter. Behind
+    /// a Chinese comma, a slashed zero may become the first letter of the next word.
     static func countsFailures(_ line: String) -> Bool { matches(line, counts) }
-    private static let counts = regex("\\b(?:fail|failed|failures?|failing|errors)\\b", .caseInsensitive)
+    private static let counts = regex("\\b[oq]?(?:fail|failed|failures?|failing|errors)\\b", .caseInsensitive)
 
     private static func matches(_ line: String, _ pattern: NSRegularExpression) -> Bool {
         pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
