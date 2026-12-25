@@ -20,7 +20,8 @@ pnpm test
 
 `pnpm test` 检查服务端响应，并用本机的 Chrome（无头模式）打开构建结果，验证场景切换、
 暂停动画、各档宽度、减少动态效果、无 JavaScript 和文字对比度。Chrome 不在默认位置时
-用 `CHROME_PATH` 指定。没有 Chrome 时这部分在本机跳过，在 CI 里算失败。
+用 `CHROME_PATH` 指定。没有 Chrome 时这部分在本机跳过，在 CI 里算失败。Linux 上还需要中文字体，
+例如 `fonts-noto-cjk`。
 
 ## 发布新版本后
 

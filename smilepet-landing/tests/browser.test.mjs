@@ -129,6 +129,15 @@ const shownScene = () => ({
 const countMoving = () => document.getAnimations().filter((animation) => animation.playState === 'running').length
 const click = (selector) => document.querySelector(selector).click()
 
+test('Chinese characters have their real width on this computer', options, async (context) => {
+  const { run } = await open(context, { url: 'about:blank' })
+  assert.equal(await run(() => {
+    const drawing = document.createElement('canvas').getContext('2d')
+    drawing.font = '100px sans-serif'
+    return Math.round(drawing.measureText('肉鱼').width)
+  }), 200, 'The layout tests need a Chinese font, for example fonts-noto-cjk')
+})
+
 test('the scenes take turns until somebody chooses one', options, async (context) => {
   for (const choose of [click, (selector) => document.querySelector(selector).focus()]) {
     const { run } = await open(context)

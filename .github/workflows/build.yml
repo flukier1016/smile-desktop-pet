@@ -41,6 +41,9 @@ jobs:
         run: |
           npm install --global pnpm@10.33.0
           pnpm install --frozen-lockfile
+      # Ubuntu has no Chinese font. The layout tests would measure narrow empty boxes.
+      - name: Install Chinese characters
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
       - name: Lint
         run: pnpm lint
       - name: Typecheck, build, and prerender
