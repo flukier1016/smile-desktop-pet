@@ -48,7 +48,7 @@ final class PetView: NSView {
     private let props = CALayer()
     private let particleContainer = CALayer()
     private let caption = CALayer()
-    private var message: String?
+    private(set) var message: String?
     private var scene: PetScene = .companion
     private var messageTimer: Timer?
     private var observers: [NSObjectProtocol] = []

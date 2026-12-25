@@ -95,6 +95,7 @@ enum PetControllerTests {
         deniedPermissionLeavesOCROff(sprite)
         walkingFitsAnyScreen(sprite)
         midnightClearsTheMenu(sprite)
+        meetingsStayQuiet(sprite)
         placement()
     }
 
@@ -224,6 +225,19 @@ enum PetControllerTests {
         NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
         pump()
         expect(host.title(Tag.companion).hasSuffix("0/4"), "A new day must reach the menu without awareness")
+        host.controller.stop()
+    }
+
+    private static func meetingsStayQuiet(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.preview(.meeting)
+        let greeting = host.controller.petView.message
+        expect(PetScene.meeting.arrivalPhrases.contains(greeting ?? ""), "The pet greets a meeting once")
+        for _ in 0..<20 { host.controller.idleMoment() }
+        expectEqual(host.controller.petView.message, greeting, "The pet must not chatter during a meeting")
+        host.preview(.coding)
+        host.controller.idleMoment()
+        expect(PetScene.coding.idlePhrases.contains(host.controller.petView.message ?? ""), "The pet chats again afterwards")
         host.controller.stop()
     }
 

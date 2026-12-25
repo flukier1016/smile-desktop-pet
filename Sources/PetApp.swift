@@ -861,8 +861,9 @@ final class PetController: NSObject, NSMenuItemValidation {
         NSWorkspace.shared.open(url)
     }
 
-    @objc private func idleMoment() {
-        guard petView.isActive, !clickThrough, !isQuiet else { return }
+    @objc func idleMoment() {
+        // "开会静音" means it: nothing chatters on a screen that may be shared.
+        guard petView.isActive, !clickThrough, !isQuiet, currentScene != .meeting else { return }
         petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4)
         if Int.random(in: 0...2) == 0 {
             petView.bounce()
