@@ -184,6 +184,10 @@ const click = (selector) => document.querySelector(selector).click()
 const show = (selector) => document.querySelector(selector).scrollIntoView({ block: 'center', behavior: 'instant' })
 const barWidth = () => document.querySelector('.progress-track i').getBoundingClientRect().width
 const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+const lookAway = (hidden) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
 /** How far the picture leans to the side while the mouse is over it. */
 const tilt = async (call, run) => {
   const [x, y] = await run(() => {
@@ -282,12 +286,25 @@ test('nothing moves where nobody looks', options, async (context) => {
   await until(async () => (await run(moving)).includes('final-pet'), 'the pet at the end of the page')
   assert.deepEqual((await run(moving)).filter((name) => /orbit|reticle|halo/.test(name)), [])
 
-  // Another tab is in front.
-  await run(() => {
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
+  await run(lookAway, true)
   await until(async () => (await run(moving)).length === 0, 'everything to stop in a hidden tab')
+})
+
+test('the bar fills up once', options, async (context) => {
+  const { run } = await open(context)
+  await run(show, '.progress-track')
+  await until(async () => await run(barWidth) > 0, 'the bar to grow')
+  const full = await run(() => document.querySelector('.progress-track').getBoundingClientRect().width)
+  assert.ok(await run(barWidth) < full, 'It must not be full at once')
+  await run(() => document.querySelector('.progress-track i').getAnimations().forEach((animation) => animation.finish()))
+  await run(frame)
+  for (const action of [lookAway, () => document.querySelector('.motion-toggle').click()]) {
+    for (const isAway of [true, false]) {
+      await run(action, isAway)
+      await run(frame)
+      assert.equal(await run(barWidth), full, 'It must stay full during a look at another tab, or a pause, and after it')
+    }
+  }
 })
 
 test('whoever prefers reduced motion gets none', options, async (context) => {

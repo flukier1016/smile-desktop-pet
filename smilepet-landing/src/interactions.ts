@@ -9,6 +9,7 @@ export function startLanding() {
   const consolePanel = document.querySelector<HTMLElement>('.scene-console')!
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-scene-index]')]
   const motionToggle = document.querySelector<HTMLButtonElement>('.motion-toggle')!
+  const bar = document.querySelector<HTMLElement>('.progress-track i')!
   const visible = new Set<Element>()
   let sceneIndex = 0
   let sceneTimer: number | undefined
@@ -77,6 +78,9 @@ export function startLanding() {
     text('.motion-state', isPaused ? 'PAUSED' : 'LIVE')
     sync()
   }, { signal })
+
+  // It fills up once, not again after every pause and every look at another tab.
+  bar.addEventListener('animationend', () => { bar.style.animation = 'none' }, { signal })
 
   const resetTilt = () => {
     if (tiltFrame !== undefined) cancelAnimationFrame(tiltFrame)
