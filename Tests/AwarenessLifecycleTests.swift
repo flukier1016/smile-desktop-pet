@@ -40,12 +40,12 @@ enum AwarenessLifecycleTests {
         private(set) var scenes: [PetScene] = []
         private(set) var engine: AwarenessEngine!
 
-        init(_ application: ForegroundApp, ocr: Bool = false) {
+        init(_ application: ForegroundApp, ocr: Bool = false, permission: Bool = true) {
             self.application = application
             defaults.set(ocr, forKey: "screenOCREnabled")
             defaults.set(8, forKey: "ocrInterval")
             engine = AwarenessEngine(
-                defaults: defaults, applicationProvider: { self.application }, permissionCheck: { true },
+                defaults: defaults, applicationProvider: { self.application }, permissionCheck: { permission },
                 idleTimeProvider: { self.idle }, isLowPower: { self.lowPower },
                 reader: { evidence, pid, done in
                     self.looks.append((evidence, pid))
@@ -158,6 +158,16 @@ enum AwarenessLifecycleTests {
             expectEqual(desk.looks.last?.pid, application.processIdentifier, "\(application.name): the frontmost app")
         }
         desk.engine.stop()
+
+        // PRIVACY.md: a window is only read with the switch on and the permission given.
+        for (ocr, permission) in [(false, true), (true, false)] {
+            let closed = Desk(xcode, ocr: ocr, permission: permission)
+            closed.work(minutes: 1)
+            closed.engine.readNow()
+            pump()
+            expect(closed.looks.isEmpty, "OCR switch \(ocr), permission \(permission): no window may be read")
+            closed.engine.stop()
+        }
     }
 
     private static func keepsTheInterval() {
@@ -231,6 +241,17 @@ enum AwarenessLifecycleTests {
         desk.wait(60)
         expect(desk.snapshots.count == seen && desk.scenes.last == .meeting, "A preview must not look at the app in front")
         desk.engine.stop()
+
+        let reader = Desk(safari, ocr: true)
+        reader.screen = WindowReading(title: "论文写作入门 - YouTube", text: "youtube.com")
+        reader.wait(15)
+        reader.answers = false
+        reader.engine.pause(for: 0.1)
+        reader.time += 0.1
+        let before = reader.snapshots.count
+        expectSoon({ reader.snapshots.count > before }, "A pause must end without anybody asking")
+        expectEqual(reader.snapshots.last?.windowTitle, "", "A pause must forget what was read before")
+        reader.engine.stop()
     }
 
     private static func lostCaptures() {

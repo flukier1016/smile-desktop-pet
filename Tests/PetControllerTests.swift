@@ -309,23 +309,36 @@ enum PetControllerTests {
         expect(goal != start, "The pet must arrive somewhere else")
         expectEqual(host.defaults.double(forKey: "petX"), goal.x, "The new place must be saved")
 
-        // Whatever happens during a walk must not be undone by the rest of it.
-        host.controller.takeAWalk()
-        pump(0.2)
-        host.choose(Tag.large)
-        expect(!host.controller.petView.walking, "A new size must end the walk")
-        let place = host.controller.panel.frame
-        pump(1.6)
-        expectEqual(host.controller.panel.frame, place, "The pet must keep its new size and place")
         host.controller.takeAWalk()
         host.controller.takeAWalk()
-        pump(0.2)
+        pump(0.3)
         expect(host.controller.petView.walking, "The end of the first walk must not stop the second one")
-        host.controller.bringBack()
-        let corner = host.controller.panel.frame
-        pump(1.6)
-        expectEqual(host.controller.panel.frame, corner, "“叫她回来” must win over a walk")
         host.controller.stop()
+
+        // Whatever happens during a walk must not be undone by the rest of it.
+        let grab = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        )!
+        let interruptions: [(name: String, action: (Host) -> Void)] = [
+            ("A new size", { $0.choose(Tag.large) }),
+            ("“叫她回来”", { $0.controller.bringBack() }),
+            ("Hiding", { $0.controller.hideForFiveMinutes() }),
+            ("Grabbing the pet", { $0.controller.petView.mouseDown(with: grab) })
+        ]
+        let walkers = interruptions.map { _ in Host(sprite: sprite) }
+        walkers.forEach { $0.controller.takeAWalk() }
+        pump(0.2)
+        for (walker, interruption) in zip(walkers, interruptions) {
+            interruption.action(walker)
+            expect(!walker.controller.petView.walking, "\(interruption.name) must end the walk")
+        }
+        let places = walkers.map { $0.controller.panel.frame }
+        pump(1.6)
+        for (index, walker) in walkers.enumerated() {
+            expectEqual(walker.controller.panel.frame, places[index], "\(interruptions[index].name) must win over the walk")
+            walker.controller.stop()
+        }
     }
 
     private static func greetingSurvivesASlowWindow(_ sprite: NSImage) {

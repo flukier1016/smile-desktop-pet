@@ -138,6 +138,9 @@ enum PetRenderingTests {
         panel.setContentSize(window)
         pet!.layoutSubtreeIfNeeded()
         expectEqual((texture.contents as! CGImage).width, originalTexture.width, "A smaller pet must not waste memory")
+        let fitting = min(window.width / 320, window.height / 430)
+        expect(fitting < 1 && abs(stage.affineTransform().a - fitting) < 0.001,
+            "The artwork must shrink with the window, not be cut off")
 
         let center = NSWorkspace.shared.notificationCenter
         center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
