@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { test } from 'node:test'
 import { prerender } from '../scripts/prerender.mjs'
 import { siteAddress, withSiteAddress } from '../scripts/site-address.mjs'
+import { createStaticServer } from '../server.mjs'
 
 test('production HTML contains the product and download link before JavaScript executes', async () => {
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
@@ -42,7 +44,7 @@ test('link previews get complete addresses once the site has one', async () => {
   const html = withSiteAddress(template, address)
   assert.match(html, /<link rel="canonical" href="https:\/\/pet\.example\/" \/>/)
   assert.match(html, /property="og:url" content="https:\/\/pet\.example\/"/)
-  assert.match(html, /property="og:image" content="https:\/\/pet\.example\/og-image\.png"/)
+  assert.match(html, /property="og:image" content="https:\/\/pet\.example\/og-image-1200\.png"/)
   assert.throws(() => withSiteAddress('<head></head>', address), /Missing preview image/)
   for (const incomplete of ['pet.example', 'pet.example:8080', 'https://', '/pet']) {
     assert.throws(() => siteAddress({ SITE_URL: incomplete }), /SITE_URL has to be a complete address/, incomplete)
@@ -50,4 +52,18 @@ test('link previews get complete addresses once the site has one', async () => {
   const page = await prerender(template, { SITE_URL: 'https://pet.example' })
   assert.match(page, /<link rel="canonical" href="https:\/\/pet\.example\/" \/>/, 'The build has to use the address')
   assert.match(page, /<h1[\s>]/)
+})
+
+test('the picture for link previews is one that chat apps show', async (context) => {
+  const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
+  const { pathname } = new URL(html.match(/property="og:image" content="([^"]+)"/)[1], 'https://pet.example')
+  const server = await createStaticServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  context.after(() => server.close())
+  const { status, headers } = await fetch(`http://127.0.0.1:${server.address().port}${pathname}`, { method: 'HEAD' })
+  assert.equal(status, 200)
+  assert.equal(headers.get('content-type'), 'image/png')
+  // WhatsApp documents a limit of 600 KB. In reports it is 300 KB.
+  assert.ok(Number(headers.get('content-length')) < 300_000, `${headers.get('content-length')} bytes`)
 })
