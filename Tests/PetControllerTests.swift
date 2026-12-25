@@ -11,7 +11,8 @@ enum PetControllerTests {
         var reducesMotion = false
         var permission = false
         var application: ForegroundApp?
-        var time = Date()
+        /// In the morning, because the pet has other things to say at night.
+        var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
         /// How often the app in front and its window were looked at.
         private(set) var looks = (app: 0, window: 0)
         var answer = NSApplication.ModalResponse.alertSecondButtonReturn
@@ -64,6 +65,24 @@ enum PetControllerTests {
             return stage.sublayers!.first { $0.name == "particles" }!.sublayers?.count ?? 0
         }
 
+        /// The pose of the pet at a moment of a reaction. The clock of its layer stands
+        /// still meanwhile, so the answer does not depend on the speed of the Mac.
+        func pose(_ seconds: CFTimeInterval, into reaction: () -> Void) -> (turn: CGFloat, lift: CGFloat) {
+            let stage = controller.petView.layer!.sublayers!.first { $0.name == "stage" }!
+            let layer = stage.sublayers!.first { $0.name == "motion" }!.sublayers!.first!
+            layer.removeAllAnimations()
+            (layer.speed, layer.timeOffset) = (0, 1)
+            CATransaction.flush()
+            reaction()
+            CATransaction.flush()
+            layer.timeOffset = 1 + seconds
+            CATransaction.flush()
+            let transform = layer.presentation()?.transform ?? CATransform3DIdentity
+            layer.removeAllAnimations()
+            (layer.speed, layer.timeOffset) = (1, 0)
+            return (abs(atan2(transform.m12, transform.m11)) * 180 / .pi, transform.m42)
+        }
+
         func item(where matches: (NSMenuItem) -> Bool, in menu: NSMenu? = nil) -> (NSMenu, NSMenuItem)? {
             let menu = menu ?? controller.statusMenu
             for item in menu.items {
@@ -92,8 +111,8 @@ enum PetControllerTests {
     }
 
     private enum Tag {
-        static let quiet = 102, mini = 201, standard = 202, large = 203
-        static let awareness = 301, ocr = 302, pause = 303, source = 306, fastOCR = 311, companion = 401
+        static let passThrough = 101, quiet = 102, mini = 201, standard = 202, large = 203
+        static let awareness = 301, ocr = 302, pause = 303, scene = 305, source = 306, fastOCR = 311, companion = 401
     }
 
     static func run(sprite: NSImage) {
@@ -110,6 +129,64 @@ enum PetControllerTests {
         midnightClearsTheMenu(sprite)
         meetingsStayQuiet(sprite)
         placement()
+        reactionsMoveThePet(sprite)
+        partiesAreNotCutShort(sprite)
+        walkingMovesThePet(sprite)
+    }
+
+    private static func reactionsMoveThePet(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        let controller = host.controller!
+        expect(host.pose(0.1) { controller.tapped(at: NSPoint(x: 160, y: 60)) }.lift > 10, "A poke must bounce")
+        expect(host.pose(0.05) { controller.praise() }.turn > 2, "Praise must wiggle")
+        expect(host.pose(0.2) { controller.doubleTapped() }.turn > 150, "A double click must spin")
+        expect(host.pose(0.05) { host.preview(.debugging) }.turn > 2, "A failed build must shake the pet")
+        expect(host.pose(0.2) { host.preview(.success) }.turn > 150, "A passed build must spin the pet")
+        expect(host.pose(0.1) { host.preview(.email) }.lift > 10, "A busy scene must bounce")
+        expect(host.pose(0.05) { host.preview(.music) }.turn > 2, "Music must make the pet dance")
+        controller.stop()
+    }
+
+    private static func partiesAreNotCutShort(_ sprite: NSImage) {
+        let cares: [(name: String, give: (PetController) -> Void)] = [
+            ("pat", { $0.pat() }), ("feed", { $0.feed() }), ("praise", { $0.praise() }), ("fortune", { $0.fortune() })
+        ]
+        for last in cares {
+            let host = Host(sprite: sprite)
+            for care in cares where care.name != last.name { care.give(host.controller) }
+            let turn = host.pose(0.2) { last.give(host.controller) }.turn
+            expect(turn > 150, "Completing the day with “\(last.name)” must spin the pet, not only \(Int(turn))°")
+            host.controller.stop()
+        }
+    }
+
+    private static func walkingMovesThePet(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        let start = host.controller.panel.frame.origin
+        host.controller.takeAWalk()
+        expect(host.controller.petView.walking, "The pet must hop while it walks")
+        expectSoon({ !host.controller.petView.walking }, "The walk must end")
+        let goal = host.controller.panel.frame.origin
+        expect(goal != start, "The pet must arrive somewhere else")
+        expectEqual(host.defaults.double(forKey: "petX"), goal.x, "The new place must be saved")
+
+        // Whatever happens during a walk must not be undone by the rest of it.
+        host.controller.takeAWalk()
+        pump(0.2)
+        host.choose(Tag.large)
+        expect(!host.controller.petView.walking, "A new size must end the walk")
+        let place = host.controller.panel.frame
+        pump(1.6)
+        expectEqual(host.controller.panel.frame, place, "The pet must keep its new size and place")
+        host.controller.takeAWalk()
+        host.controller.takeAWalk()
+        pump(0.2)
+        expect(host.controller.petView.walking, "The end of the first walk must not stop the second one")
+        host.controller.bringBack()
+        let corner = host.controller.panel.frame
+        pump(1.6)
+        expectEqual(host.controller.panel.frame, corner, "“叫她回来” must win over a walk")
+        host.controller.stop()
     }
 
     private static func greetingSurvivesASlowWindow(_ sprite: NSImage) {

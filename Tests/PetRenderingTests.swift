@@ -27,6 +27,23 @@ enum PetRenderingTests {
         let pet = autoreleasepool { exercise(sprite: sprite, renderDirectory: renderDirectory) }
         pump()
         expect(pet.value == nil, "View timers and observers must not retain a detached pet")
+        realWindowsCount()
+    }
+
+    /// Everything else here replaces the check for a visible window, so this one uses it.
+    private static func realWindowsCount() {
+        final class Window: NSPanel {
+            var (shown, covered) = (true, false)
+            override var isVisible: Bool { shown }
+            override var occlusionState: NSWindow.OcclusionState { covered ? [] : .visible }
+        }
+        let window = Window(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        expect(PetEnvironment().isVisible(window), "A window in plain sight is visible")
+        window.covered = true
+        expect(!PetEnvironment().isVisible(window), "A covered window is not visible")
+        (window.shown, window.covered) = (false, false)
+        expect(!PetEnvironment().isVisible(window), "A window that was ordered out is not visible")
     }
 
     private static func child(_ name: String, in layer: CALayer) -> CALayer {
@@ -41,6 +58,12 @@ enum PetRenderingTests {
     private static func animations(in layer: CALayer) -> [String] {
         (layer.animationKeys() ?? []).map { "\(layer.name ?? "unnamed"): \($0)" }
             + (layer.sublayers ?? []).flatMap(animations)
+    }
+
+    /// Motion that goes on for as long as the pet is on the screen.
+    private static func loops(in layer: CALayer) -> [CAAnimation] {
+        (layer.animationKeys() ?? []).compactMap(layer.animation(forKey:)).filter { $0.repeatCount == .infinity }
+            + (layer.sublayers ?? []).flatMap(loops)
     }
 
     private static func exercise(sprite: NSImage, renderDirectory: URL?) -> WeakPet {
@@ -94,7 +117,27 @@ enum PetRenderingTests {
         pet!.celebrate(symbols: ["✨"], count: 1000)
         pet!.celebrate(symbols: ["♥︎"], count: 1000)
         expectEqual(particles.sublayers?.count, 64, "Repeated interaction must have bounded particle memory")
-        expectSoon({ firstCaption !== (caption.contents as! CGImage) }, "Caption must expire without a frame timer")
+        pet!.showMessage("这句话很快就会消失", duration: 0.2)
+        let spoken = caption.contents as! CGImage
+        expectSoon({ pet!.message == nil }, "A line must expire without a frame timer")
+        expect(spoken !== (caption.contents as! CGImage), "An expired line must disappear from the screen")
+
+        let ambient = loops(in: stage)
+        expect(ambient.count > 2, "The companion must breathe and its decorations must float")
+        expect(ambient.allSatisfy { $0.preferredFrameRateRange.preferred == 30 && $0.preferredFrameRateRange.maximum == 30 },
+            "Slow motion needs 30 frames a second, not every refresh of a fast display")
+
+        let window = panel.frame.size
+        particles.sublayers?.forEach { $0.removeFromSuperlayer() }
+        pet!.celebrate(symbols: ["✨"], count: 20)
+        panel.setContentSize(NSSize(width: 320, height: 430))
+        pet!.layoutSubtreeIfNeeded()
+        expectEqual(particles.sublayers?.count, 20, "Resizing the pet must not end its celebration")
+        expectEqual(stage.affineTransform().a, 1, "The artwork must fill the window")
+        expect((texture.contents as! CGImage).width > originalTexture.width, "A bigger pet must stay sharp")
+        panel.setContentSize(window)
+        pet!.layoutSubtreeIfNeeded()
+        expectEqual((texture.contents as! CGImage).width, originalTexture.width, "A smaller pet must not waste memory")
 
         let center = NSWorkspace.shared.notificationCenter
         center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
@@ -109,11 +152,31 @@ enum PetRenderingTests {
 
         pet!.isQuiet = true
         expectEqual(animations(in: stage), [], "Quiet mode must stop ambient motion")
+        pet!.walking = true
+        expect(animationCount(motion) > 0, "A walk that somebody asked for must hop even in quiet mode")
+        expectEqual(animationCount(child("decorations", in: stage)), 0, "The rest must stay quiet during a walk")
+        pet!.walking = false
+        expectEqual(animations(in: stage), [], "Quiet mode must go on after a walk")
         pet!.isQuiet = false
         expect(animationCount(stage) > 0, "Ambient motion must resume after quiet mode")
 
+        // The pet has to notice changes by itself.
+        conditions.visible = false
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        pump()
+        expect(!pet!.isActive, "A covered pet must stop")
+        conditions.visible = true
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        pump()
+        expect(pet!.isActive, "A pet in sight must go on")
+        conditions.reducesMotion = true
+        center.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        pump()
+        expectEqual(animations(in: stage), [], "Reduce Motion must work at once")
+        conditions.reducesMotion = false
         conditions.lowPower = true
-        pet!.refreshActivity()
+        NotificationCenter.default.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
+        pump()
         expectEqual(animations(in: stage), [], "Low Power Mode must stop ambient motion")
         pet!.celebrate(symbols: ["✨"], count: 1000)
         expectEqual(particles.sublayers?.count, 16, "Low Power Mode must use fewer particles")

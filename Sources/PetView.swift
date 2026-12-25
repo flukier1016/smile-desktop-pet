@@ -159,7 +159,6 @@ final class PetView: NSView {
             if abs(scale - rasterScale) > 0.001 {
                 rasterScale = scale
                 glyphs.removeAll(keepingCapacity: true)
-                clearParticles()
                 rebuildArtwork()
             }
         }
@@ -350,7 +349,10 @@ final class PetView: NSView {
             for child in (decorations.sublayers ?? []) + (props.sublayers ?? []) {
                 child.removeAllAnimations()
             }
-            guard active, !reduceMotion, !isQuiet, !lowPower else { return }
+            // A walk is something the person asked for, so the pet hops even when it
+            // would otherwise save power or keep still.
+            let resting = isQuiet || lowPower
+            guard active, !reduceMotion, walking || !resting else { return }
             let amplitude: CGFloat
             let frequency: Double
             let rotation: CGFloat
@@ -371,6 +373,7 @@ final class PetView: NSView {
                 oscillate(motionLayer, keyPath: "transform.rotation.z", amplitude: (walking ? 4 : rotation) * .pi / 180,
                     frequency: walking ? 4 : rotationFrequency)
             }
+            guard !resting else { return }
             for (index, child) in (decorations.sublayers ?? []).enumerated() {
                 oscillate(child, keyPath: "transform.translation.y", amplitude: 7, frequency: 1.2, phase: Double(index) * 1.8)
             }
@@ -389,6 +392,8 @@ final class PetView: NSView {
         }
         animation.duration = .pi * 2 / (2.4 * frequency)
         animation.repeatCount = .infinity
+        // As smooth as before 1.5.0. Without a limit, a 120 Hz display redraws 120 times.
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         target.add(animation, forKey: keyPath)
     }
 
@@ -428,18 +433,20 @@ final class PetView: NSView {
         withoutAnimation { rebuildSceneArtwork() }
     }
 
-    private func react(duration: TimeInterval, transform: @escaping (Double) -> CATransform3D) {
+    /// Different reactions add up: a pat that completes the day also spins the pet.
+    private func react(_ name: String, duration: TimeInterval, transform: @escaping (Double) -> CATransform3D) {
         playWhenActive { [weak self] in
             guard let self, !self.reduceMotion else { return }
             let animation = CAKeyframeAnimation(keyPath: "transform")
             animation.values = (0...36).map { NSValue(caTransform3D: transform(Double($0) / 36)) }
             animation.duration = duration
-            self.reactionLayer.add(animation, forKey: "reaction")
+            animation.isAdditive = true
+            self.reactionLayer.add(animation, forKey: name)
         }
     }
 
     func bounce() {
-        react(duration: 0.85) { progress in
+        react("bounce", duration: 0.85) { progress in
             let scale = 1 + sin(progress * .pi) * 0.06
             let y = abs(sin(progress * .pi * 3)) * 34 * (1 - progress)
             return CATransform3DScale(CATransform3DMakeTranslation(0, y, 0), scale, scale, 1)
@@ -447,13 +454,13 @@ final class PetView: NSView {
     }
 
     func wiggle() {
-        react(duration: 0.9) { progress in
+        react("wiggle", duration: 0.9) { progress in
             CATransform3DMakeRotation(sin(progress * .pi * 8) * 7 * .pi / 180 * (1 - progress), 0, 0, 1)
         }
     }
 
     func patReaction() {
-        react(duration: 0.75) { progress in
+        react("pat", duration: 0.75) { progress in
             let scale = 1 + sin(progress * .pi) * 0.05
             return CATransform3DMakeScale(scale, 1 - sin(progress * .pi) * 0.03, 1)
         }
@@ -461,7 +468,7 @@ final class PetView: NSView {
     }
 
     func party() {
-        react(duration: 0.9) { progress in
+        react("party", duration: 0.9) { progress in
             let scale = 1 + sin(progress * .pi) * 0.12
             return CATransform3DScale(CATransform3DMakeRotation((1 - pow(1 - progress, 3)) * .pi * 2, 0, 0, 1), scale, scale, 1)
         }
@@ -672,6 +679,7 @@ final class PetView: NSView {
             controller?.doubleTapped()
             return
         }
+        controller?.endWalk()
         dragStartMouse = NSEvent.mouseLocation
         dragStartWindow = window?.frame.origin ?? .zero
         dragged = false

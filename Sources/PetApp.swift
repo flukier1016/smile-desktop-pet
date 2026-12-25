@@ -137,6 +137,8 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private var quietWork: DispatchWorkItem?
     private var quietUntil: Date?
     private var clickThrough = false
+    /// Counts walks, so that the end of an old one does not stop a new one.
+    private var walk = 0
     private(set) var awarenessEngine: AwarenessEngine!
     private var controlCenter: ControlCenterController?
     private let companionStore: CompanionStore
@@ -538,6 +540,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let newScale = min(max(requestedScale, PetSize.range.lowerBound), PetSize.range.upperBound)
         guard abs(newScale - petScale) > 0.001 else { return }
 
+        endWalk()
         let oldFrame = panel.frame
         petScale = newScale
         let newSize = scaledWindowSize(for: newScale)
@@ -953,15 +956,32 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             savePosition()
             return
         }
+        walk += 1
+        let current = walk
         petView.walking = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 1.4
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrameOrigin(target)
+            // Only the whole frame can be animated. `setFrameOrigin` does nothing here.
+            panel.animator().setFrame(NSRect(origin: target, size: panel.frame.size), display: true)
         } completionHandler: { [weak self] in
-            self?.petView.walking = false
-            self?.savePosition()
+            guard let self, self.walk == current else { return }
+            self.petView.walking = false
+            self.savePosition()
         }
+    }
+
+    /// Whoever drags, resizes, or hides the pet takes over from its walk, which would
+    /// otherwise go on moving the window and give it back its old size.
+    func endWalk() {
+        guard petView.walking else { return }
+        walk += 1
+        petView.walking = false
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().setFrame(panel.frame, display: true)
+        }
+        savePosition()
     }
 
     @discardableResult
@@ -996,6 +1016,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc func hideForFiveMinutes() {
         hideWork?.cancel()
+        endWalk()
         system.hide(panel)
         petView.refreshActivity()
         hideWork = after(300) { [weak self] in
@@ -1023,6 +1044,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     @objc func bringBack() {
         hideWork?.cancel()
         hideWork = nil
+        endWalk()
         let mouseLocation = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: {
             NSMouseInRect(mouseLocation, $0.frame, false)
@@ -1138,6 +1160,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     private func constrainToVisibleScreen() {
+        endWalk()
         let screen = panel.screen ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
         panel.setFrameOrigin(PetPlacement.clamp(panel.frame.origin, size: panel.frame.size, in: visible))
