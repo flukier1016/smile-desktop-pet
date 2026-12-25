@@ -586,7 +586,7 @@ function LandingContent() {
             <span><i>02</i><em>✓</em> Codex bundle verified</span>
             <span><i>03</i><em>✓</em> 88-frame sprite installed</span>
             <span><i>04</i><em>✓</em> config backup secured · 0600</span>
-            <span><i>05</i><b>→</b> Smile mode is ready</span>
+            <span><i>05</i><b>→</b> Rouyu mode is ready</span>
           </div>
           <div className="sprite-stage">
             <div className="sprite-grid" aria-hidden="true" />

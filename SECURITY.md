@@ -29,7 +29,7 @@ reporter. These are best-effort targets for a volunteer project.
 
 ## Security and privacy model
 
-Smile Desktop Pet is intentionally local-first:
+Rouyu Desktop Pet is intentionally local-first:
 
 - it contains no network client, analytics SDK, advertising SDK, or updater;
 - default awareness reads only the frontmost app name and bundle identifier;
