@@ -46,7 +46,7 @@ struct PetSystem {
     var environment = PetEnvironment()
     var makeAwareness: (UserDefaults) -> AwarenessEngine = { AwarenessEngine(defaults: $0) }
     var loadSprite: () -> NSImage? = {
-        Bundle.main.url(forResource: "pet", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+        Bundle.main.path(forResource: "pet", ofType: "png").flatMap(NSImage.init(contentsOfFile:))
     }
     var makeStatusItem: () -> NSStatusItem? = {
         NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

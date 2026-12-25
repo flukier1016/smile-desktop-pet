@@ -39,7 +39,9 @@ problem "missing sources" 'mv Sources Elsewhere'
 problem "a broken script" 'print "if" > scripts/broken.sh'
 for call in 'URLSession.shared.dataTask(with: url)' 'let socket = NWConnection(to: host)' 'import WebKit' \
   'let page = try String(contentsOf: url)' 'let bytes = try Data(contentsOf: url)' \
-  'let picture = NSImage(contentsOf: url)' 'let task = Process()'; do
+  'let picture = NSImage(contentsOf: url)' 'let task = Process()' 'let bytes = try Data.init(contentsOf: url)' \
+  'let bytes: Data = try .init(contentsOf: url)' 'let stream = InputStream(url: url)' 'let task = Process.init()' \
+  'let task: Process = .init()' 'let pages = PDFDocument(url: url)'; do
   problem "$call" "print -r -- '$call' >> Sources/Pet.swift"
 done
 failed=0
