@@ -325,6 +325,8 @@ final class AwarenessEngine {
     private var lastWorkDate = Date.distantPast
     private var lastScene: PetScene = .companion
     private var lastSceneChange = Date.distantPast
+    private var callIsInFront = false
+    private var lastCallDate: Date?
     private var manualScene: PetScene?
     private var pausedUntil: Date?
 
@@ -373,6 +375,9 @@ final class AwarenessEngine {
     /// Asked anew each time, because it can change while nothing is being read.
     var hasScreenCapturePermission: Bool { isOCREnabled && permissionCheck() }
     var isPaused: Bool { pausedUntil.map { $0 > now() } ?? false }
+    /// A call goes on behind the slides the person shares, so it counts for half an
+    /// hour after its app was last in front.
+    var isInCall: Bool { lastCallDate.map { (0..<1800).contains(now().timeIntervalSince($0)) } ?? false }
     var selectedManualScene: PetScene? { manualScene }
 
     func start() {
@@ -418,6 +423,7 @@ final class AwarenessEngine {
         manualScene = nil
         lastScene = .companion
         lastSceneChange = .distantPast
+        (callIsInFront, lastCallDate) = (false, nil)
         refreshNow()
     }
 
@@ -566,6 +572,10 @@ final class AwarenessEngine {
             lastSceneChange = date
             onSceneChange?(scene)
         }
+        // Only now, so that the start of a call is still greeted. Whoever just listens
+        // for a long time counts as away, but has not left the call.
+        if scene != .away { callIsInFront = scene == .meeting }
+        if callIsInFront { lastCallDate = date }
         return scene
     }
 

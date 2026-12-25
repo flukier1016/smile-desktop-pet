@@ -586,7 +586,8 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         guard currentScene != scene else { return }
         setScene(scene)
 
-        guard !isQuiet else { return }
+        let isPreview = awarenessEngine.selectedManualScene != nil
+        guard !isQuiet, isPreview || !awarenessEngine.isInCall else { return }
         petView.showMessage(scene.arrivalPhrases.randomElement()!, duration: 4.5)
         switch scene.motion {
         case .panic:
@@ -881,7 +882,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         // "开会静音" means it: nothing chatters on a screen that may be shared.
         // Nor does it talk over something the person has just asked for.
         guard petView.isActive, !clickThrough, !isQuiet, currentScene != .meeting,
-              petView.message == nil else { return }
+              !awarenessEngine.isInCall, petView.message == nil else { return }
         petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4)
         if Int.random(in: 0...2) == 0 {
             petView.bounce()

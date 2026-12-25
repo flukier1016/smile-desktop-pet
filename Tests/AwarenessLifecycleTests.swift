@@ -11,6 +11,8 @@ enum AwarenessLifecycleTests {
     private static let wechat = app("微信", "com.tencent.xinWeChat", 11)
     private static let music = app("音乐", "com.apple.Music", 12)
     private static let word = app("Microsoft Word", "com.microsoft.Word", 13)
+    private static let zoom = app("zoom.us", "us.zoom.xos", 14)
+    private static let keynote = app("Keynote讲演", "com.apple.Keynote", 15)
 
     static func run() {
         requestsAndResults()
@@ -21,6 +23,7 @@ enum AwarenessLifecycleTests {
         forgetsWhatItRead()
         pausesAndPreviews()
         lostCaptures()
+        callsGoOnBehindTheSlides()
     }
 
     /// An engine with a clock and a person that the test controls.
@@ -368,5 +371,31 @@ enum AwarenessLifecycleTests {
         pump()
         expect(snapshots.last!.evidence != nil, "OCR must work again after a restart")
         engine.stop()
+    }
+
+    private static func callsGoOnBehindTheSlides() {
+        let desk = Desk(keynote)
+        expect(!desk.engine.isInCall, "Slides alone are no call")
+        desk.application = zoom
+        desk.engine.refreshNow()
+        expectEqual(desk.scenes.last, .meeting, "Zoom")
+        desk.application = keynote
+        desk.work(minutes: 29)
+        expect(desk.engine.isInCall, "The call goes on while the slides are in front")
+        desk.work(minutes: 2)
+        expect(!desk.engine.isInCall, "Half an hour without its app ends the call")
+
+        // Nobody touches the Mac during a long lecture.
+        desk.application = zoom
+        for _ in 0..<(3 * 240) {
+            desk.idle += 15
+            desk.time += 15
+            desk.engine.refreshNow()
+        }
+        expectEqual(desk.scenes.last, .away, "Three hours without input")
+        expect(desk.engine.isInCall, "Listening is part of the call")
+        desk.engine.setEnabled(false)
+        expect(!desk.engine.isInCall, "Without awareness, the pet knows of no call")
+        desk.engine.stop()
     }
 }
