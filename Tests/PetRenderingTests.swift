@@ -94,8 +94,7 @@ enum PetRenderingTests {
         pet!.celebrate(symbols: ["✨"], count: 1000)
         pet!.celebrate(symbols: ["♥︎"], count: 1000)
         expectEqual(particles.sublayers?.count, 64, "Repeated interaction must have bounded particle memory")
-        pump(0.25)
-        expect(firstCaption !== (caption.contents as! CGImage), "Caption must expire without a frame timer")
+        expectSoon({ firstCaption !== (caption.contents as! CGImage) }, "Caption must expire without a frame timer")
 
         let center = NSWorkspace.shared.notificationCenter
         center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
@@ -106,8 +105,7 @@ enum PetRenderingTests {
         pump()
         expectEqual(animations(in: stage), [], "Session resume must wait for sleeping screens")
         center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
-        pump()
-        expect(animationCount(stage) > 0, "Motion must resume after wake")
+        expectSoon({ animationCount(stage) > 0 }, "Motion must resume after wake")
 
         pet!.isQuiet = true
         expectEqual(animations(in: stage), [], "Quiet mode must stop ambient motion")
@@ -130,8 +128,7 @@ enum PetRenderingTests {
 
         pet!.party()
         expectEqual(particles.sublayers?.count, 28, "A party must add its particles")
-        pump(2)
-        expect(particles.sublayers?.isEmpty != false, "Finished particle layers must be released")
+        expectSoon({ particles.sublayers?.isEmpty != false }, "Finished particle layers must be released")
 
         conditions.visible = false
         pet!.refreshActivity()

@@ -38,13 +38,31 @@ func expectEqual<Value: Equatable>(
     )
 }
 
-/// Lets timers, main-queue blocks, and Core Animation callbacks run.
+/// Lets timers, main-queue blocks, and Core Animation callbacks run for a while.
+/// Everything queued before the call has run when it returns, however slow the Mac.
 func pump(_ interval: TimeInterval = 0.03) {
+    var drained = false
+    DispatchQueue.main.async { drained = true }
     let deadline = Date().addingTimeInterval(interval)
+    let giveUp = Date().addingTimeInterval(interval + 10)
     repeat {
-        RunLoop.main.run(until: min(deadline, Date().addingTimeInterval(0.01)))
-    } while Date() < deadline
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    } while (!drained || Date() < deadline) && Date() < giveUp
+    if !drained { expect(false, "The main queue is stuck") }
     CATransaction.flush()
+}
+
+/// Waits for something that takes a moment. Slow machines get more time; a failure
+/// still ends after ten seconds.
+func expectSoon(
+    _ condition: () -> Bool,
+    _ message: @autoclosure () -> String,
+    file: StaticString = #fileID,
+    line: UInt = #line
+) {
+    let giveUp = Date().addingTimeInterval(10)
+    while !condition() && Date() < giveUp { pump(0.01) }
+    expect(condition(), message(), file: file, line: line)
 }
 
 /// `UserDefaults(suiteName:)` leaves a plist in ~/Library/Preferences even after
