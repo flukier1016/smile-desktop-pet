@@ -1,7 +1,11 @@
 /** Set by hand, or by Railway while it builds a service with a public domain. */
 export function siteAddress({ SITE_URL, RAILWAY_PUBLIC_DOMAIN }) {
   const address = SITE_URL || (RAILWAY_PUBLIC_DOMAIN && `https://${RAILWAY_PUBLIC_DOMAIN}`)
-  return address ? new URL('/', address) : undefined
+  if (!address) return undefined
+  if (!/^https?:\/\//.test(address) || !URL.canParse(address)) {
+    throw new Error(`SITE_URL has to be a complete address like https://pet.example, not "${address}"`)
+  }
+  return new URL('/', address)
 }
 
 /** Chat apps and social networks show the preview image only for a complete address. */

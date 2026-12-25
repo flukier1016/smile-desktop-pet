@@ -44,6 +44,9 @@ test('link previews get complete addresses once the site has one', async () => {
   assert.match(html, /property="og:url" content="https:\/\/pet\.example\/"/)
   assert.match(html, /property="og:image" content="https:\/\/pet\.example\/og-image\.png"/)
   assert.throws(() => withSiteAddress('<head></head>', address), /Missing preview image/)
+  for (const incomplete of ['pet.example', 'pet.example:8080', 'https://', '/pet']) {
+    assert.throws(() => siteAddress({ SITE_URL: incomplete }), /SITE_URL has to be a complete address/, incomplete)
+  }
   const page = await prerender(template, { SITE_URL: 'https://pet.example' })
   assert.match(page, /<link rel="canonical" href="https:\/\/pet\.example\/" \/>/, 'The build has to use the address')
   assert.match(page, /<h1[\s>]/)
