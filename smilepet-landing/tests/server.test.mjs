@@ -107,10 +107,11 @@ test('missing files, malformed paths, traversal, binary assets, and unsupported 
   assert.deepEqual((await get('/pet.png')).body, Buffer.from([1, 2, 3]))
 })
 
-test('a server that gets replaced finishes its downloads, then ends by itself', { timeout: 20_000 }, async () => {
+test('a server that gets replaced finishes its downloads, then ends by itself', { timeout: 20_000 }, async (context) => {
   const program = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
     env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'],
   })
+  context.after(() => program.kill('SIGKILL'))
   const [message] = await once(program.stdout, 'data')
   const response = await fetch(`http://127.0.0.1:${String(message).match(/\d+/)[0]}/spritesheet.png`)
   assert.equal(response.status, 200)
