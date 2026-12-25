@@ -75,15 +75,18 @@ enum WindowReaderTests {
             "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s",
             "所有测试已经重新运行了一遍，没有报错，也没有需要处理的警告，可以继续合并这个分支，然后发布新的版本。"
         ] {
-            var broken: [Int] = []
-            let end = 500 + text.count * 15
-            for width in stride(from: max(1602, end), through: 5120, by: 7) {
-                let lines = WindowReader.parts(for: .addressBar, width: CGFloat(width), height: 100).enumerated().compactMap { order, part in
-                    seen(text, from: 500, by: part, order: order, width: CGFloat(width))
+            // Somewhere, the edge of a column cuts through a word.
+            for start in [500, 533, 566] {
+                var broken: [Int] = []
+                for width in stride(from: max(1602, start + text.count * 15), through: 5120, by: 7) {
+                    let parts = WindowReader.parts(for: .addressBar, width: CGFloat(width), height: 100)
+                    let lines = parts.enumerated().compactMap { order, part in
+                        seen(text, from: CGFloat(start), by: part, order: order, width: CGFloat(width))
+                    }
+                    if WindowReader.readingOrder(lines) != text { broken.append(width) }
                 }
-                if WindowReader.readingOrder(lines) != text { broken.append(width) }
+                expect(broken.isEmpty, "“\(text)” from \(start) is broken in \(broken.count) widths, the first is \(broken.first ?? 0)")
             }
-            expect(broken.isEmpty, "“\(text)” is broken in \(broken.count) widths, the first is \(broken.first ?? 0)")
         }
     }
 
