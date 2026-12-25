@@ -588,7 +588,9 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
         let isPreview = awarenessEngine.selectedManualScene != nil
         guard !isQuiet, isPreview || !awarenessEngine.isInCall else { return }
-        petView.showMessage(scene.arrivalPhrases.randomElement()!, duration: 4.5)
+        petView.showMessage(
+            scene.arrivalPhrases.randomElement()!, duration: 4.5, kind: isPreview ? .answer : .chatter
+        )
         switch scene.motion {
         case .panic:
             petView.wiggle()
@@ -883,7 +885,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         // Nor does it talk over something the person has just asked for.
         guard petView.isActive, !clickThrough, !isQuiet, currentScene != .meeting,
               !awarenessEngine.isInCall, petView.message == nil else { return }
-        petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4)
+        petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4, kind: .chatter)
         if Int.random(in: 0...2) == 0 {
             petView.bounce()
         }
@@ -1002,19 +1004,20 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         update: CompanionUpdate,
         duration: TimeInterval
     ) {
-        var news: [(text: String, duration: TimeInterval)] = []
+        var news: [PetMessage] = []
         if update.didCompleteDailyCare {
-            news.append(("今日照顾全部完成！连续 \(update.after.streak) 天 🔥", 5))
+            news.append(PetMessage(text: "今日照顾全部完成！连续 \(update.after.streak) 天 🔥", duration: 5, kind: .news))
         }
         if update.didLevelUp {
-            news.append(("升级啦！Lv.\(update.after.level) · \(update.after.levelTitle) ✨", 5))
+            let level = "Lv.\(update.after.level) · \(update.after.levelTitle)"
+            news.append(PetMessage(text: "升级啦！\(level) ✨", duration: 5, kind: .news))
         }
         if !news.isEmpty { petView.party() }
         // The news replaces small talk, but a fortune is what the person asked for.
         if news.isEmpty || update.action == .fortune {
             let progress = update.isFirstCareToday
                 ? "  今日 \(update.after.completedCareCount)/\(update.after.careGoal) ✓" : ""
-            news.insert((regularMessage + progress, duration), at: 0)
+            news.insert(PetMessage(text: regularMessage + progress, duration: duration), at: 0)
         }
         petView.showMessages(news)
     }

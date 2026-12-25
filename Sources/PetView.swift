@@ -22,6 +22,28 @@ struct PetEnvironment {
     var isLowPower: () -> Bool = {
         ProcessInfo.processInfo.isLowPowerModeEnabled
     }
+    /// The bubble is only a picture, so VoiceOver has to be told what it says.
+    var announce: (String, NSWindow?) -> Void = { text, window in
+        guard let element = NSApp?.keyWindow ?? window else { return }
+        NSAccessibility.post(element: element, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue
+        ])
+    }
+}
+
+struct PetMessage {
+    enum Kind {
+        /// Answers something the person has just done, so it is shown at once.
+        case answer
+        /// A reward. It may have to wait, but it must not get lost.
+        case news
+        /// Nobody asked for it, so it only ever replaces other chatter.
+        case chatter
+    }
+
+    let text: String
+    let duration: TimeInterval
+    var kind = Kind.answer
 }
 
 // Artwork is rasterized only when its content or display resolution changes.
@@ -48,7 +70,9 @@ final class PetView: NSView {
     private let props = CALayer()
     private let particleContainer = CALayer()
     private let caption = CALayer()
-    private(set) var message: String?
+    /// The one in the bubble, then those that wait.
+    private var messages: [PetMessage] = []
+    var message: String? { messages.first?.text }
     private var scene: PetScene = .companion
     private(set) var messageTimer: Timer?
     private var observers: [NSObjectProtocol] = []
@@ -406,21 +430,38 @@ final class PetView: NSView {
         }
     }
 
-    func showMessage(_ text: String, duration: TimeInterval) {
-        showMessages([(text, duration)])
+    func showMessage(_ text: String, duration: TimeInterval, kind: PetMessage.Kind = .answer) {
+        showMessages([PetMessage(text: text, duration: duration, kind: kind)])
     }
 
-    /// Shows one after the other. A new message replaces everything still waiting.
-    func showMessages(_ messages: [(text: String, duration: TimeInterval)]) {
+    /// Shows one after the other. No messages clear the bubble.
+    func showMessages(_ new: [PetMessage]) {
+        guard let first = new.first else { return display([]) }
+        if first.kind == .chatter, let current = messages.first, current.kind != .chatter {
+            messages.removeAll { $0.kind == .chatter }
+            messages += new
+            return
+        }
+        // Two seconds are enough to read the news. Less, and it is shown again.
+        let isRead = messageTimer.map { messages[0].duration - $0.fireDate.timeIntervalSinceNow >= 2 } ?? true
+        let unread = messages.enumerated().filter { $1.kind == .news && ($0 > 0 || !isRead) }.map(\.element)
+        display(new + unread)
+    }
+
+    private func display(_ next: [PetMessage]) {
+        let previous = message
+        messages = next
         messageTimer?.invalidate()
         messageTimer = nil
-        if message != messages.first?.text {
-            message = messages.first?.text
+        if message != previous {
             updateCaption()
+            updateAccessibilityValue()
         }
-        guard let current = messages.first else { return }
+        guard let current = next.first else { return }
+        if current.kind != .chatter { environment.announce(current.text, window) }
         let timer = Timer(timeInterval: max(0.01, current.duration), repeats: false) { [weak self] _ in
-            self?.showMessages(Array(messages.dropFirst()))
+            guard let self else { return }
+            self.display(Array(self.messages.dropFirst()))
         }
         RunLoop.main.add(timer, forMode: .common)
         messageTimer = timer
@@ -429,8 +470,12 @@ final class PetView: NSView {
     func setScene(_ newScene: PetScene) {
         guard scene != newScene else { return }
         scene = newScene
-        setAccessibilityValue(newScene.title)
+        updateAccessibilityValue()
         withoutAnimation { rebuildSceneArtwork() }
+    }
+
+    private func updateAccessibilityValue() {
+        setAccessibilityValue([scene.title, message].compactMap { $0 }.joined(separator: "，"))
     }
 
     /// Different reactions add up: a pat that completes the day also spins the pet.
@@ -726,7 +771,7 @@ final class PetView: NSView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        controller?.pat()
+        controller?.tapped(at: NSPoint(x: 160, y: 275))
         return true
     }
 

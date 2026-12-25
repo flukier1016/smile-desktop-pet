@@ -18,7 +18,8 @@ enum PetRenderingTests {
             PetEnvironment(
                 isVisible: { [self] _ in visible },
                 reducesMotion: { [self] in reducesMotion },
-                isLowPower: { [self] in lowPower }
+                isLowPower: { [self] in lowPower },
+                announce: { _, _ in }
             )
         }
     }
@@ -97,6 +98,8 @@ enum PetRenderingTests {
         let firstCaption = caption.contents as! CGImage
         pet!.showMessage("同一句话不应重复生成位图", duration: 0.2)
         expect(firstCaption === (caption.contents as! CGImage), "The same line must reuse its bitmap")
+        expectEqual(pet!.accessibilityValue() as? String, "陪伴待机，同一句话不应重复生成位图", "VoiceOver must find the line")
+        pet!.showMessages([])
         for scene in PetScene.allCases {
             pet!.setScene(scene)
             expect(originalTexture === (texture.contents as! CGImage), "\(scene) must reuse the sprite texture")
