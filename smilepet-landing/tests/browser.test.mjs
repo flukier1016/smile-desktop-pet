@@ -568,6 +568,15 @@ test('on paper, the text is dark, the bar is full, and the navigation covers not
   }), ['static', true, true], 'A fixed navigation would be on top of every page')
 })
 
+test('the chosen scene and the bar show in the colors of the system, too', options, async (context) => {
+  const { call, run } = await open(context)
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  const [page, marker, bar] = await run(() => [['body'], ['.scene-tabs .active', '::after'], ['.progress-track i']]
+    .map(([selector, part]) => getComputedStyle(document.querySelector(selector), part).backgroundColor))
+  assert.notEqual(marker, page)
+  assert.notEqual(bar, page)
+})
+
 test('text stands out from its background (WCAG AA)', options, async (context) => {
   const { call, resize, run } = await open(context, { reducedMotion: true })
   const canvas = await open(context, { url: 'about:blank' })

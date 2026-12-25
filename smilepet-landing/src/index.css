@@ -3121,6 +3121,14 @@ html[data-motion="paused"] .progress-track i {
   }
 }
 
+/* With the few colors that somebody chose for the whole system, a background says nothing. */
+@media (forced-colors: active) {
+  .scene-tabs button.active::after,
+  .progress-track i {
+    background: Highlight;
+  }
+}
+
 /* Isolate section layout without changing anchor geometry or scroll height. */
 main > section:not(.hero-section) {
   contain: layout style;
