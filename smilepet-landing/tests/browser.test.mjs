@@ -61,8 +61,8 @@ before(async () => {
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
     // Linux has wide ones, but not in pictures, where everything would then stand elsewhere.
     '--hide-scrollbars',
-    // The computers of GitHub Actions have no graphics card.
-    '--disable-gpu',
+    // Every computer has a mouse here, and none a graphics card, like those of GitHub Actions.
+    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4', '--disable-gpu',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--mute-audio',
     ...(process.env.CI ? ['--no-sandbox'] : []),
   ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
@@ -112,12 +112,11 @@ async function open(context, { width = 1366, reducedMotion = false, scripts = tr
   })
   await call('Emulation.setScriptExecutionDisabled', { value: !scripts })
   // The scenes change every 3.6 seconds. Here it is 20 times as fast, but only once a test
-  // starts the clock. And every computer has a mouse here.
+  // starts the clock.
   await call('Page.addScriptToEvaluateOnNewDocument', {
     source: `{
-      const { setInterval, matchMedia, IntersectionObserver } = window
+      const { setInterval, IntersectionObserver } = window
       window.setInterval = (run, time) => setInterval(() => window.clockRuns && run(), time / 20)
-      window.matchMedia = (query) => query.includes('hover') ? { matches: true } : matchMedia.call(window, query)
       if (${isBusy}) window.IntersectionObserver = class extends IntersectionObserver {
         constructor(report, options) {
           super((entries) => report(entries.flatMap(({ target, isIntersecting }) => [
