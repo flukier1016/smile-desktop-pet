@@ -500,10 +500,17 @@ test('the page is complete without JavaScript', options, async (context) => {
   })), { title: true, progress: true, codexPet: true, uselessButton: 'hidden' })
 })
 
-test('the bar is full on paper, too', options, async (context) => {
+test('on paper, the bar is full and the navigation covers nothing', options, async (context) => {
   const { call, run } = await open(context)
   await call('Emulation.setEmulatedMedia', { media: 'print' })
   assert.ok(await run(barWidth) > 100)
+  // Browsers leave out backgrounds on paper, and the bar is nothing else.
+  assert.deepEqual(await run(() => ['.progress-track', '.progress-track i'].map((part) => getComputedStyle(document.querySelector(part)).printColorAdjust)), ['exact', 'exact'])
+  assert.deepEqual(await run(() => {
+    const nav = document.querySelector('.nav-shell')
+    const { left, right, bottom } = nav.getBoundingClientRect()
+    return [getComputedStyle(nav).position, left >= 0 && right <= innerWidth, bottom <= document.querySelector('.hero-copy').getBoundingClientRect().top]
+  }), ['static', true, true], 'A fixed navigation would be on top of every page')
 })
 
 test('text stands out from its background (WCAG AA)', options, async (context) => {

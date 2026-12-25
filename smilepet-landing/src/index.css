@@ -3051,6 +3051,21 @@ html[data-motion="paused"] .progress-track i {
   animation: none;
 }
 
+/* Browsers leave out backgrounds on paper, but the bar is nothing else. And the navigation
+   would be on top of every page. */
+@media print {
+  .progress-track,
+  .progress-track i {
+    print-color-adjust: exact;
+  }
+
+  .nav-shell {
+    position: static;
+    margin: 18px auto 0;
+    transform: none;
+  }
+}
+
 /* Nothing starts the animations, so show what they lead to. */
 @media (scripting: none) {
   .sprite-pet {
