@@ -16,6 +16,7 @@ enum CodexSkinTests {
         changesAreKept()
         worksWithoutABackup()
         misplacedValuesGo()
+        colorsOfTheirOwn()
         unclearConfigsAreRefused()
     }
 
@@ -121,6 +122,29 @@ enum CodexSkinTests {
         )
         let own = "[[themes]]\ncontrast = 62\n"
         expectEqual(restore(apply(own) + "\n[[themes]]\ncontrast = 62\n", from: own), own + "\n" + own, "A list of the person stays as it is")
+
+        // It did not know a header with a comment, either.
+        let mine = "[desktop.appearanceDarkChromeTheme]\naccent = \"#000000\"\n\n[tui] # mine\ny = 1\n"
+        let mixed = mine.replacingOccurrences(of: "#000000", with: "#E15A4F")
+            + "\ncontrast = 62\nink = \"#FFF8F0\"\nopaqueWindows = false\nsurface = \"#25211F\"\n\n[desktop]\nappearanceTheme = \"dark\"\n"
+        expectEqual(restore(mixed, from: mine), mine + "\n", "Values below a header with a comment must go")
+        expectEqual(restore(apply(restore(mixed, from: mine)), from: mine), mine, "Also after an update")
+        let backupWithSkin = restore(mixed, from: nil)
+        expect(!backupWithSkin.contains("#25211F"), "Without a backup, the values in the wrong place must go, too")
+        expectEqual(restore(apply(mixed), from: mixed), backupWithSkin, "A backup with the skin in the wrong place must not bring it back")
+    }
+
+    /// Somebody may like one of the colors, or have made a theme from them.
+    private static func colorsOfTheirOwn() {
+        for own in [
+            "[desktop]\nappearanceTheme = \"dark\"\n\n[themes.mine]\naccent = \"#E15A4F\"\n",
+            "accent = \"#E15A4F\"\n\n[desktop]\nappearanceTheme = \"dark\"\n",
+            "[[themes]]\naccent = \"#E15A4F\"\n\n[desktop]\nappearanceTheme = \"dark\"\n",
+            "[desktop]\nappearanceTheme = \"dark\"\n\n[tui] # mine\naccent = \"#E15A4F\"\n"
+        ] {
+            expectEqual(restore(apply(own), from: own), own, "Colors in another table are not the skin's: \(own)")
+            expectEqual(restore(own, from: nil), own, "And they do not mean that the skin is there: \(own)")
+        }
     }
 
     private static func unclearConfigsAreRefused() {

@@ -72,12 +72,19 @@ enum CodexSkinConfig {
     /// the person now, and so does everything else that is new in the file. Without a
     /// backup, the values that the skin replaced are unknown, so Codex uses its own.
     static func restore(_ source: String, from backup: String?) throws -> String {
-        // Version 1.4.1 also took a backup when the skin was there already.
-        if let copy = backup, try isInstalled(in: copy) { return try restore(source, from: restore(copy, from: nil)) }
         guard let backup = try backup ?? (isInstalled(in: source) ? "" : nil) else { return try withoutPet(source) }
+        // Version 1.4.1 also took a backup when the skin was there already.
+        return try takeBack(source, from: isInstalled(in: backup) ? takeBack(backup, from: "") : backup)
+    }
+
+    private static func takeBack(_ source: String, from backup: String) throws -> String {
         if let applied = try? apply(to: backup), applied == source { return backup }
         let original = try parse(backup)
         var statements = try parse(source)
+        let known = misplaced(in: original).map { original[$0].kind }
+        for index in misplaced(in: statements).reversed() where !known.contains(statements[index].kind) {
+            statements.remove(at: index)
+        }
         for (table, values) in skin.reversed() {
             for (key, value) in values {
                 guard let index = pair(key, in: table, of: statements), isSame(statements[index].value, value) else { continue }
@@ -93,17 +100,15 @@ enum CodexSkinConfig {
             statements.removeSubrange(body.lowerBound - 1..<body.upperBound)
             if body.lowerBound > statements.count, statements.last?.isBlank == true { statements.removeLast() }
         }
-        let known = misplaced(in: original).map { original[$0].kind }
-        for index in misplaced(in: statements).reversed() where !known.contains(statements[index].kind) {
-            statements.remove(at: index)
-        }
         return text(statements)
     }
 
-    /// Nobody else has these colors, but many people have a dark theme.
+    /// Many people have a dark theme, but nobody else has these colors in these places.
     private static func isInstalled(in source: String) throws -> Bool {
+        let statements = try parse(source)
+        let places = skin.flatMap { table, values in values.compactMap { pair($0.key, in: table, of: statements) } }
         let colors = skin.flatMap(\.values).filter { $0.value.hasPrefix("\"#") }
-        return try parse(source).contains { statement in
+        return (places + misplaced(in: statements)).map { statements[$0] }.contains { statement in
             colors.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
         }
     }
@@ -117,14 +122,17 @@ enum CodexSkinConfig {
         return text(statements)
     }
 
-    /// Version 1.4.1 overlooked the header of a [[list]] below one of the tables, and
-    /// wrote the values that were missing in the table into the list.
+    /// Version 1.4.1 overlooked the header of a [[list]], and one with a comment behind it. What
+    /// was missing in a table above such a header, it wrote below it.
     private static func misplaced(in statements: [Statement]) -> [Int] {
-        var isList = false
+        var missing: [(key: String, value: String)] = [], isOverlooked = false
         return statements.indices.filter { index in
             let statement = statements[index]
-            if statement.isHeader { isList = statement.isListHeader }
-            return isList && skin.contains { $0.values.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) } }
+            if statement.isHeader {
+                isOverlooked = statement.isListHeader || !statement.after.allSatisfy(\.isWhitespace)
+                if !isOverlooked { missing = skin.first { statement.kind == .table($0.table) }?.values ?? [] }
+            }
+            return isOverlooked && missing.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
         }
     }
 
