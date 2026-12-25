@@ -26,7 +26,7 @@ export const sceneDetails = [
     title: '开会静音',
     subtitle: 'Zoom · 前台 App',
     message: '我替你守着桌面，记得留行动项。',
-    note: '检测到会议，切换到安静旁听',
+    note: '检测到会议，切换到静音陪伴',
     color: '#7a6ab3',
   },
   {
