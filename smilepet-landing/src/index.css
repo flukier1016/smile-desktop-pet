@@ -2292,7 +2292,7 @@ footer > div span {
 
 @keyframes marquee {
   to {
-    transform: translateX(-50%);
+    transform: translateX(calc(-100% / var(--copies)));
   }
 }
 
@@ -3008,12 +3008,19 @@ footer > div span {
   }
 }
 
-/* Nothing starts the animations, so show what they lead to. */
-@media (scripting: none) {
+/* The bar fills up once. Without that animation it has to be full from the start. */
+@media (scripting: none), (prefers-reduced-motion: reduce), print {
   .progress-track i {
     animation: none;
   }
+}
 
+html[data-motion="paused"] .progress-track i {
+  animation: none;
+}
+
+/* Nothing starts the animations, so show what they lead to. */
+@media (scripting: none) {
   .sprite-pet {
     background-image: url("/spritesheet.webp");
     background-position: 0 -624px;
@@ -3078,7 +3085,7 @@ html[data-motion="paused"] *::after,
   .stage-orbit,
   .stage-reticle,
   .control-halo,
-  .final-orbit {
+  .final-section .orbit-b {
     animation: none;
   }
 }

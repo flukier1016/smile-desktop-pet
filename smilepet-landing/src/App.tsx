@@ -44,6 +44,8 @@ const dailyActions = [
   { label: '今日签', icon: Star, detail: '好运已签收' },
 ]
 
+// One copy leaves the ribbon while the others fill it, on screens up to 5120 px wide.
+const MARQUEE_COPIES = 6
 const marqueeItems = [
   '写代码',
   '报错抢救',
@@ -329,9 +331,8 @@ function LandingContent() {
       </section>
 
       <div className="marquee" data-motion-region="" data-active="false" aria-label="肉鱼支持的场景">
-        <div className="marquee-track">
-          {/* The second half only fills the gap that the moving first half leaves. */}
-          {[...marqueeItems, ...marqueeItems].map((item, index) => (
+        <div className="marquee-track" style={{ '--copies': MARQUEE_COPIES } as CSSProperties}>
+          {Array.from({ length: MARQUEE_COPIES }).flatMap(() => marqueeItems).map((item, index) => (
             <span key={`${item}-${index}`} aria-hidden={index >= marqueeItems.length || undefined}>
               {item}
               <i aria-hidden="true">✦</i>

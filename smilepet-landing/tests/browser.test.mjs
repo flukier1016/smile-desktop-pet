@@ -234,6 +234,9 @@ test('everything that moves can be paused', options, async (context) => {
   assert.equal(await run(() => document.querySelector('.motion-toggle').ariaPressed), 'true')
   assert.equal(await tilt(call, run), '0deg', 'The picture must not follow the mouse during a pause')
   const scene = await run(shownScene)
+  await run(show, '.progress-track')
+  await run(frame)
+  assert.ok(await run(barWidth) > 100, 'The bar stands for four out of four, so it must not stay empty')
   await run(show, '.sprite-pet')
   await until(() => run(() => document.querySelector('.sprite-sheet')?.complete), 'the frames of the Codex pet')
   await delay(700)
@@ -244,7 +247,7 @@ test('everything that moves can be paused', options, async (context) => {
 })
 
 test('nothing moves where nobody looks', options, async (context) => {
-  const { run } = await open(context)
+  const { resize, run } = await open(context)
   const farAway = () => document.getAnimations().filter((animation) => {
     const { top, bottom } = animation.effect.target.closest('[data-motion-region], .sprite-pet').getBoundingClientRect()
     return animation.playState === 'running' && (bottom < -90 || top > innerHeight + 90)
@@ -258,6 +261,12 @@ test('nothing moves where nobody looks', options, async (context) => {
     await delay(500)
     assert.deepEqual(await run(shownScene), scene, 'The scenes wait until they are visible')
   }
+  // On phones, the decoration stands still everywhere.
+  await resize(390)
+  await run(show, '.final-copy')
+  await until(async () => (await run(moving)).includes('final-pet'), 'the pet at the end of the page')
+  assert.deepEqual((await run(moving)).filter((name) => /orbit|reticle|halo/.test(name)), [])
+
   // Another tab is in front.
   await run(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
@@ -301,6 +310,22 @@ test('the Codex pet shows whole frames, all 88 of them', options, async (context
   assert.deepEqual(size, [192, 208])
   assert.ok(places.every(([x, y]) => -x % 192 === 0 && -y % 208 === 0 && x <= 0 && x > -1536 && y <= 0 && y > -2288), 'Each step must show one frame')
   assert.equal(new Set(places.map(String)).size, 88)
+})
+
+test('the ribbon never runs empty', options, async (context) => {
+  const { resize, run } = await open(context)
+  for (const width of [390, 1366, 1920, 2560, 3840, 5120]) {
+    await resize(width)
+    assert.ok(await run(() => {
+      const track = document.querySelector('.marquee-track')
+      const [animation] = track.getAnimations()
+      return [0, 0.5, 0.9999].every((part) => {
+        animation.currentTime = animation.effect.getComputedTiming().duration * part
+        const { left, right } = track.getBoundingClientRect()
+        return left <= 0 && right >= innerWidth
+      })
+    }), `At ${width} px`)
+  }
 })
 
 test('no text is cut off, at any width', options, async (context) => {
@@ -372,6 +397,12 @@ test('the page is complete without JavaScript', options, async (context) => {
     codexPet: getComputedStyle(document.querySelector('.sprite-pet')).backgroundImage.includes('spritesheet.webp'),
     uselessButton: getComputedStyle(document.querySelector('.motion-toggle')).visibility,
   })), { title: true, progress: true, codexPet: true, uselessButton: 'hidden' })
+})
+
+test('the bar is full on paper, too', options, async (context) => {
+  const { call, run } = await open(context)
+  await call('Emulation.setEmulatedMedia', { media: 'print' })
+  assert.ok(await run(barWidth) > 100)
 })
 
 test('text stands out from its background (WCAG AA)', options, async (context) => {
