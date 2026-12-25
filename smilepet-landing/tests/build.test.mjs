@@ -49,9 +49,9 @@ test('the rules for small screens reach older browsers, too', async () => {
 test('the example scenes show and say what the app does', async () => {
   const app = await readFile(new URL('../../Sources/Awareness.swift', import.meta.url), 'utf8')
   const scenes = await readFile(new URL('../src/scenes.ts', import.meta.url), 'utf8')
-  const examples = [...scenes.matchAll(/^ *(?:title|message): '(.+)'/gm)].map((match) => match[1])
-  assert.equal(examples.length, 8)
-  assert.deepEqual(examples.filter((words) => !app.includes(`"${words}"`)), [])
+  const sceneOf = (words) => app.split('\n').find((line) => line.includes(`"${words}"`))?.match(/case \.(\w+):/)?.[1]
+  const examples = [...scenes.matchAll(/^ *(?:title|message): '(.+)'/gm)].map((match) => sceneOf(match[1]))
+  assert.deepEqual(examples, ['coding', 'finance', 'meeting', 'entertainment'].flatMap((scene) => [scene, scene]))
 })
 
 test('link previews get complete addresses once the site has one', async () => {
