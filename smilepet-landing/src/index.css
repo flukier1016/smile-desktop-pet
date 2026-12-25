@@ -1380,6 +1380,15 @@ main {
   font-size: 8px;
 }
 
+.control-window-note {
+  margin: 0;
+  padding: 11px 15px 13px;
+  color: #4d5456;
+  font-size: 11px;
+  text-align: center;
+  text-wrap: balance;
+}
+
 .control-window img {
   display: block;
   width: 100%;

@@ -29,6 +29,10 @@ import {
 const VERSION = 'v1.4.1'
 const DMG_SHA256 = '94d2f16d8320a217…5247e1881b181a14'
 
+// v1.5.0 gave the pet her new name, and the picture of the control center already shows it.
+// As long as people still download the version before, the page has to say so.
+const isBeforeRename = VERSION === 'v1.4.1'
+
 const GITHUB_URL = 'https://github.com/flukier1016/smile-desktop-pet'
 const RELEASE_URL = `${GITHUB_URL}/releases/download/${VERSION}`
 const DOWNLOAD_URL = `${RELEASE_URL}/SmilePet-${VERSION}-macos-universal.dmg`
@@ -390,6 +394,7 @@ function LandingContent() {
               height="758"
               loading="lazy"
             />
+            {isBeforeRename && <p className="control-window-note">图为即将发布的 v1.5.0，{VERSION} 里她还叫“笑笑”</p>}
           </div>
           <div className="floating-badge badge-level">
             <span>LV.5</span>
@@ -548,7 +553,8 @@ function LandingContent() {
           <span>诚实边界</span>
           <p>
             当前 Release 使用临时签名，尚未经过 Apple 公证。首次打开会被系统拦下，请到“系统设置
-            → 隐私与安全性”点“仍要打开”；请只从本仓库官方 Releases 下载，并核验 SHA-256。
+            → 隐私与安全性”点“仍要打开”{isBeforeRename && `（${VERSION} 在那里显示为“笑笑桌宠”）`}；请只从本仓库官方
+            Releases 下载，并核验 SHA-256。
           </p>
           <a href={`${GITHUB_URL}/blob/main/SECURITY.md`} target="_blank" rel="noreferrer">
             阅读完整安全政策 <ArrowUpRight size={14} />
