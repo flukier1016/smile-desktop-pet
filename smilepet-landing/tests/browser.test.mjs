@@ -61,6 +61,8 @@ before(async () => {
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
     // Linux has wide ones, but not in pictures, where everything would then stand elsewhere.
     '--hide-scrollbars',
+    // The computers of GitHub Actions have no graphics card.
+    '--disable-gpu',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--mute-audio',
     ...(process.env.CI ? ['--no-sandbox'] : []),
   ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
