@@ -328,6 +328,24 @@ test('the ribbon never runs empty', options, async (context) => {
   }
 })
 
+test('the cards around the pet keep clear of each other, and nothing shines through', options, async (context) => {
+  const { resize, run } = await open(context, { reducedMotion: true })
+  for (const width of [320, 340, 351, 390, 640, 641, 820, 960, 961, 1000, 1095, 1120, 1121, 1180, 1181, 1366, 1920]) {
+    await resize(width)
+    for (const number of [1, 2, 3, 4]) {
+      await run(click, `.scene-tabs button:nth-child(${number})`)
+      assert.deepEqual(await run(() => {
+        const cards = ['.window-bar', '.scene-chip-top', '.speech-bubble', '.scene-chip-bottom', '.scene-panel', '.privacy-panel']
+          .map((name) => ({ name, element: document.querySelector(name) })).filter(({ element }) => element.checkVisibility())
+          .map(({ name, element }) => ({ name, box: element.getBoundingClientRect(), color: getComputedStyle(element).backgroundColor }))
+        return cards.filter(({ color }) => !color.startsWith('rgb(')).map(({ name, color }) => `${name}: ${color}`).concat(cards.flatMap((one, index) => cards.slice(index + 1).filter((other) => one.box.left < other.box.right
+          && other.box.left < one.box.right && one.box.top < other.box.bottom && other.box.top < one.box.bottom)
+          .map((other) => `${one.name} and ${other.name}`)))
+      }), [], `At ${width} px, scene ${number}`)
+    }
+  }
+})
+
 test('no text is cut off, at any width', options, async (context) => {
   const { resize, run } = await open(context, { reducedMotion: true })
   for (const width of [320, 360, 390, 640, 641, 820, 960, 961, 1000, 1180, 1181, 1366, 1920]) {
@@ -409,9 +427,14 @@ test('text stands out from its background (WCAG AA)', options, async (context) =
   const { call, resize, run } = await open(context, { reducedMotion: true })
   const canvas = await open(context, { url: 'about:blank' })
   await run(() => document.querySelectorAll('img').forEach((image) => { image.loading = 'eager' }))
-  // Every scene brings its own color.
-  for (const [width, scene] of [[390, 1], [1366, 1], [1366, 2], [1366, 3], [1366, 4]]) {
+  await call('DOM.enable')
+  await call('CSS.enable')
+  const { root } = await call('DOM.getDocument')
+  const { nodeIds } = await call('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'a, button' })
+  // Every scene brings its own color, and most links and buttons change below the mouse.
+  for (const [width, scene, forcedPseudoClasses = []] of [[390, 1], [1366, 1], [1366, 2], [1366, 3], [1366, 4], [1366, 1, ['hover']]]) {
     await resize(width)
+    for (const nodeId of nodeIds) await call('CSS.forcePseudoState', { nodeId, forcedPseudoClasses })
     await run(click, `.scene-tabs button:nth-child(${scene})`)
     await until(() => run(() => [...document.images].every((image) => image.complete)), 'the pictures')
     // Where each text is and which color it has. Then the text goes, and the picture shows what is behind it.
@@ -464,7 +487,7 @@ test('text stands out from its background (WCAG AA)', options, async (context) =
         .map((item) => `${item.ratio.toFixed(2)} of ${item.needed}: ${item.name}: ${item.text}`)
     }, data, texts)
     assert.ok(texts.length > 100)
-    assert.deepEqual(faint, [], `At ${width} px, scene ${scene}`)
+    assert.deepEqual(faint, [], `At ${width} px, scene ${scene} ${forcedPseudoClasses}`)
     await run(() => document.querySelectorAll('main *').forEach((element) => element.style.removeProperty('color')))
   }
 })

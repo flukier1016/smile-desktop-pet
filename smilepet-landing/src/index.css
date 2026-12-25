@@ -775,6 +775,13 @@ main {
   color: var(--teal);
 }
 
+/* Next to the headline, the stage gets too narrow for both panels at its bottom. */
+@media (min-width: 961px) and (max-width: 1120px) {
+  .privacy-panel {
+    display: none;
+  }
+}
+
 .scroll-cue {
   position: absolute;
   bottom: 34px;
@@ -2199,7 +2206,7 @@ footer a {
 }
 
 footer a:hover {
-  color: var(--red);
+  color: var(--red-small);
 }
 
 footer > div span {
@@ -3056,13 +3063,22 @@ html[data-motion="paused"] *::after,
   animation-play-state: paused !important;
 }
 
-/* Opaque panels avoid repeatedly sampling and blurring animated layers below. */
+/* Opaque panels avoid repeatedly sampling and blurring animated layers below. And the
+   text on them stays readable, whatever passes behind. */
 .hero-stage .window-bar,
 .hero-stage .scene-chip,
 .hero-stage .speech-bubble,
+.hero-stage .speech-bubble::after,
 .hero-stage .mini-panel,
 .floating-badge {
+  background: #fffaf2;
   backdrop-filter: none;
+}
+
+@media (max-width: 350px) {
+  .scene-chip-top {
+    display: none;
+  }
 }
 
 @media (hover: none), (pointer: coarse), (max-width: 640px) {
