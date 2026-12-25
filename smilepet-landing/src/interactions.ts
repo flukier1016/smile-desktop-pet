@@ -147,8 +147,10 @@ export function startLanding() {
   document.querySelectorAll('[data-motion-region]').forEach((region) => regionObserver.observe(region))
 
   const sprite = document.querySelector<HTMLElement>('.sprite-pet')!
-  const preloadObserver = new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting) return
+  // A busy browser reports several changes at once, and the last one counts.
+  const isNear = (entries: IntersectionObserverEntry[]) => entries[entries.length - 1].isIntersecting
+  const preloadObserver = new IntersectionObserver((entries) => {
+    if (!isNear(entries)) return
     spriteImage = document.createElement('img')
     spriteImage.className = 'sprite-sheet'
     spriteImage.src = '/spritesheet.webp'
@@ -161,8 +163,8 @@ export function startLanding() {
     preloadObserver.disconnect()
     syncSprite()
   }, { rootMargin: '300px 0px' })
-  const spriteObserver = new IntersectionObserver(([entry]) => {
-    spriteVisible = entry.isIntersecting
+  const spriteObserver = new IntersectionObserver((entries) => {
+    spriteVisible = isNear(entries)
     syncSprite()
   })
   preloadObserver.observe(sprite)

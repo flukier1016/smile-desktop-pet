@@ -107,12 +107,20 @@ async function open(context, { width = 1366, reducedMotion = false, scripts = tr
   })
   await call('Emulation.setScriptExecutionDisabled', { value: !scripts })
   // The scenes change every 3.6 seconds. Here it is 20 times as fast, but only once a test
-  // starts the clock. And every computer has a mouse here.
+  // starts the clock. Every computer has a mouse here. And whatever comes into view has just
+  // left it: a busy browser reports several changes at once, which must not be mixed up.
   await call('Page.addScriptToEvaluateOnNewDocument', {
     source: `{
-      const { setInterval, matchMedia } = window
+      const { setInterval, matchMedia, IntersectionObserver } = window
       window.setInterval = (run, time) => setInterval(() => window.clockRuns && run(), time / 20)
       window.matchMedia = (query) => query.includes('hover') ? { matches: true } : matchMedia.call(window, query)
+      window.IntersectionObserver = class extends IntersectionObserver {
+        constructor(report, options) {
+          super((entries) => report(entries.flatMap(({ target, isIntersecting }) => [
+            { target, isIntersecting: !isIntersecting }, { target, isIntersecting },
+          ])), options)
+        }
+      }
     }`,
   })
   if (url !== 'about:blank') {
