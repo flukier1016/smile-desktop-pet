@@ -48,8 +48,13 @@ test('HTML is immediately readable, secured, and retains Railway edge headers', 
   assert.equal(response.body.toString(), html)
   assert.match(response.headers['cache-control'], /s-maxage=3600/)
   assert.match(response.headers['surrogate-control'], /max-age=3600/)
-  assert.match(response.headers['content-security-policy'], /connect-src 'none'/)
+  const rules = response.headers['content-security-policy'].split('; ')
+  for (const rule of ["default-src 'self'", "script-src 'self'", "connect-src 'none'", "object-src 'none'", "frame-ancestors 'none'"]) {
+    assert.ok(rules.includes(rule), `Missing rule: ${rule}`)
+  }
   assert.equal(response.headers['x-content-type-options'], 'nosniff')
+  assert.equal(response.headers['x-frame-options'], 'DENY')
+  assert.match(response.headers['strict-transport-security'], /^max-age=31536000/)
 })
 test('Brotli and gzip responses decompress to identical content', async () => {
   const br = await get('/', { 'Accept-Encoding': 'gzip, br' })

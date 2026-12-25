@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { test } from 'node:test'
+import { prerender } from '../scripts/prerender.mjs'
 import { siteAddress, withSiteAddress } from '../scripts/site-address.mjs'
 
 test('production HTML contains the product and download link before JavaScript executes', async () => {
@@ -12,6 +13,15 @@ test('production HTML contains the product and download link before JavaScript e
   assert.equal((html.match(/data-scene-index=/g) || []).length, 4)
   assert.doesNotMatch(html, /src="\/spritesheet.webp"/, 'The large sprite must remain lazy')
   assert.doesNotMatch(html, /[\u4e00-\u9fff，。；：] [\u4e00-\u9fff]/, 'A line break in the source must not leave a gap in a Chinese sentence')
+})
+
+test('the download is the latest version that is out', async () => {
+  const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
+  const changes = await readFile(new URL('../../CHANGELOG.md', import.meta.url), 'utf8')
+  const [, latest] = changes.match(/^## ([\d.]+) - \d{4}-/m)
+  const downloads = [...html.matchAll(/releases\/download\/v([\d.]+)\/[A-Za-z]+-v([\d.]+?)(?=[-.][a-zA-Z])/g)].map((match) => match.slice(1))
+  assert.ok(downloads.length > 0)
+  assert.deepEqual(new Set(downloads.flat()), new Set([latest]))
 })
 
 test('production JavaScript stays under 16 KiB without shipping the template runtime', async () => {
@@ -34,4 +44,7 @@ test('link previews get complete addresses once the site has one', async () => {
   assert.match(html, /property="og:url" content="https:\/\/pet\.example\/"/)
   assert.match(html, /property="og:image" content="https:\/\/pet\.example\/og-image\.png"/)
   assert.throws(() => withSiteAddress('<head></head>', address), /Missing preview image/)
+  const page = await prerender(template, { SITE_URL: 'https://pet.example' })
+  assert.match(page, /<link rel="canonical" href="https:\/\/pet\.example\/" \/>/, 'The build has to use the address')
+  assert.match(page, /<h1[\s>]/)
 })

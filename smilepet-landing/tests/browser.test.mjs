@@ -23,11 +23,22 @@ let chrome, profile, server, address
 let lastId = 0
 const replies = new Map()
 const listeners = new Map()
+// Whoever waits for Chrome has to hear about its end, or the tests would never finish.
+let isGone = false
+let reportEnd
+const end = new Promise((_, reject) => {
+  reportEnd = (reason) => {
+    isGone = true
+    reject(new Error(`Chrome has ended: ${reason}`))
+  }
+})
+end.catch(() => {})
 
 function send(method, params = {}, sessionId) {
   const id = ++lastId
-  chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`)
-  return new Promise((resolve, reject) => replies.set(id, { resolve, reject, method }))
+  const reply = new Promise((resolve, reject) => replies.set(id, { resolve, reject, method }))
+  if (!isGone) chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`)
+  return Promise.race([reply, end])
 }
 
 function receive({ id, method, params, sessionId, result, error }) {
@@ -48,9 +59,14 @@ before(async () => {
   profile = await mkdtemp(join(tmpdir(), 'rouyu-chrome-'))
   chrome = spawn(chromePath, [
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
+    // Linux has wide ones, but not in pictures, where everything would then stand elsewhere.
+    '--hide-scrollbars',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--mute-audio',
     ...(process.env.CI ? ['--no-sandbox'] : []),
   ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+  chrome.once('error', (error) => reportEnd(error.message))
+  chrome.once('exit', (code, signal) => reportEnd(signal ?? `exit code ${code}`))
+  chrome.stdio[3].on('error', () => {})
   let rest = ''
   chrome.stdio[4].setEncoding('utf8').on('data', (chunk) => {
     const messages = (rest + chunk).split('\0')
@@ -61,9 +77,8 @@ before(async () => {
 
 after(async () => {
   if (!chrome) return
-  const exit = once(chrome, 'exit')
   send('Browser.close').catch(() => {})
-  await exit
+  await end.catch(() => {})
   server.closeAllConnections()
   server.close()
   await rm(profile, { recursive: true, maxRetries: 10, retryDelay: 100 })
@@ -91,13 +106,18 @@ async function open(context, { width = 1366, reducedMotion = false, scripts = tr
     features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }],
   })
   await call('Emulation.setScriptExecutionDisabled', { value: !scripts })
-  // The scenes change every 3.6 seconds. Here it is 20 times as fast.
+  // The scenes change every 3.6 seconds. Here it is 20 times as fast, but only once a test
+  // starts the clock. And every computer has a mouse here.
   await call('Page.addScriptToEvaluateOnNewDocument', {
-    source: '{ const start = setInterval; window.setInterval = (run, time) => start(run, time / 20) }',
+    source: `{
+      const { setInterval, matchMedia } = window
+      window.setInterval = (run, time) => setInterval(() => window.clockRuns && run(), time / 20)
+      window.matchMedia = (query) => query.includes('hover') ? { matches: true } : matchMedia.call(window, query)
+    }`,
   })
   if (url !== 'about:blank') {
     await call('Page.navigate', { url })
-    await load
+    await Promise.race([load, end])
   }
   const run = async (action, ...values) => {
     const { result, exceptionDetails } = await call('Runtime.evaluate', {
@@ -122,12 +142,45 @@ async function until(condition, message) {
   assert.fail(`Timed out: ${message}`)
 }
 
-const shownScene = () => ({
-  titles: ['.speech-bubble > span', '.scene-panel strong', '.scene-readout h3'].map((part) => document.querySelector(part).textContent),
-  pressed: [...document.querySelectorAll('.scene-tabs button')].map((button) => button.getAttribute('aria-pressed')),
-})
-const countMoving = () => document.getAnimations().filter((animation) => animation.playState === 'running').length
+/** Every place that shows something about the scene, by what it shows. */
+const shownScene = () => {
+  const text = (selector) => document.querySelector(selector).textContent
+  const color = (selector, property) => {
+    const sample = document.body.appendChild(document.createElement('i'))
+    sample.style.color = document.querySelector(selector).style.getPropertyValue(property)
+    const { color: result } = getComputedStyle(sample)
+    sample.remove()
+    return result
+  }
+  return {
+    title: [text('.speech-bubble > span'), text('.scene-panel strong'), text('.scene-readout h3')],
+    message: [text('.speech-bubble > strong'), text('.console-message strong').replace(/[“”]/g, '')],
+    number: [text('.scene-chip-top span').match(/\d+/)[0], text('.huge-scene-number')],
+    subtitle: [text('.scene-readout > span')],
+    note: [text('.console-aside .event-entry p')],
+    color: [color('.hero-stage', '--scene-color'), color('.scene-console', '--scene-color'), color('.scene-panel .mini-icon', 'background-color')],
+    icon: ['.scene-panel .mini-icon > svg', '.scene-readout > svg'].map((part) => document.querySelector(part).innerHTML),
+    tab: [[...document.querySelectorAll('.scene-tabs button')].findIndex((button) => button.getAttribute('aria-pressed') === 'true')],
+  }
+}
+const startClock = () => { window.clockRuns = true }
+const moving = () => document.getAnimations().filter((animation) => animation.playState === 'running')
+  .map((animation) => animation.effect.target.className || animation.effect.target.localName)
 const click = (selector) => document.querySelector(selector).click()
+const show = (selector) => document.querySelector(selector).scrollIntoView({ block: 'center', behavior: 'instant' })
+const barWidth = () => document.querySelector('.progress-track i').getBoundingClientRect().width
+const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+/** How far the picture leans to the side while the mouse is over it. */
+const tilt = async (call, run) => {
+  const [x, y] = await run(() => {
+    const { left, top, width, height } = document.querySelector('.hero-stage-wrap').getBoundingClientRect()
+    return [left + width * 0.8, top + height * 0.4]
+  })
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 30, y })
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await run(frame)
+  return run(() => document.querySelector('.hero-stage').style.getPropertyValue('--tilt-y'))
+}
 
 test('Chinese characters have their real width on this computer', options, async (context) => {
   const { run } = await open(context, { url: 'about:blank' })
@@ -142,31 +195,112 @@ test('the scenes take turns until somebody chooses one', options, async (context
   for (const choose of [click, (selector) => document.querySelector(selector).focus()]) {
     const { run } = await open(context)
     const first = await run(shownScene)
-    assert.deepEqual(first.pressed, ['true', 'false', 'false', 'false'])
-    await until(async () => (await run(shownScene)).titles[0] !== first.titles[0], 'the next scene')
+    assert.deepEqual(first.tab, [0])
+    await run(startClock)
+    await until(async () => (await run(shownScene)).tab[0] !== 0, 'the next scene')
     await run(choose, '.scene-tabs button:nth-child(3)')
     const chosen = await run(shownScene)
     await delay(700)
     assert.deepEqual(await run(shownScene), chosen, 'A chosen scene must stay')
-    assert.equal(new Set(chosen.titles).size, 1, 'Every part of the page must show the same scene')
-    if (choose === click) assert.deepEqual(chosen.pressed, ['false', 'false', 'true', 'false'])
+    if (choose === click) assert.deepEqual(chosen.tab, [2])
+  }
+})
+
+test('a scene changes everywhere at once', options, async (context) => {
+  const { run } = await open(context)
+  const scenes = []
+  for (const number of [1, 2, 3, 4]) {
+    await run(click, `.scene-tabs button:nth-child(${number})`)
+    scenes.push(await run(shownScene))
+    for (const [part, places] of Object.entries(scenes.at(-1))) {
+      assert.equal(new Set(places).size, 1, `Scene ${number}: not the same ${part} everywhere: ${places.join(' | ')}`)
+    }
+  }
+  for (const part of Object.keys(scenes[0])) {
+    assert.equal(new Set(scenes.map((scene) => scene[part][0])).size, 4, `Every scene needs its own ${part}`)
   }
 })
 
 test('everything that moves can be paused', options, async (context) => {
-  const { run } = await open(context)
-  await until(async () => await run(countMoving) > 0, 'the first animations')
+  const { call, run } = await open(context)
+  const label = () => document.querySelector('.motion-toggle span').textContent
+  await run(startClock)
+  await until(async () => (await run(moving)).length > 0, 'the first animations')
+  assert.equal(await run(label), 'LIVE')
+  assert.notEqual(await tilt(call, run), '0deg', 'The picture follows the mouse')
   await run(click, '.motion-toggle')
-  await until(async () => await run(countMoving) === 0, 'the animations to pause')
+  await until(async () => (await run(moving)).length === 0, 'the animations to pause')
+  assert.equal(await run(label), 'PAUSED')
+  assert.equal(await run(() => document.querySelector('.motion-toggle').ariaPressed), 'true')
+  assert.equal(await tilt(call, run), '0deg', 'The picture must not follow the mouse during a pause')
   const scene = await run(shownScene)
-  assert.equal(await run(() => document.querySelector('.motion-toggle').getAttribute('aria-pressed')), 'true')
-  await run(() => document.querySelector('.sprite-pet').scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await run(show, '.sprite-pet')
   await until(() => run(() => document.querySelector('.sprite-sheet')?.complete), 'the frames of the Codex pet')
   await delay(700)
-  assert.equal(await run(countMoving), 0, 'Scrolling must not start anything')
+  assert.deepEqual(await run(moving), [], 'Scrolling must not start anything')
   assert.deepEqual(await run(shownScene), scene, 'The scenes must pause as well')
   await run(click, '.motion-toggle')
-  await until(async () => await run(countMoving) > 0, 'the animations to go on')
+  await until(async () => (await run(moving)).length > 0, 'the animations to go on')
+})
+
+test('nothing moves where nobody looks', options, async (context) => {
+  const { run } = await open(context)
+  const farAway = () => document.getAnimations().filter((animation) => {
+    const { top, bottom } = animation.effect.target.closest('[data-motion-region], .sprite-pet').getBoundingClientRect()
+    return animation.playState === 'running' && (bottom < -90 || top > innerHeight + 90)
+  }).map((animation) => animation.effect.target.className || animation.effect.target.localName)
+  await run(startClock)
+  for (const place of ['.sprite-pet', '.final-copy', '.hero-copy']) {
+    await run(show, place)
+    await until(async () => (await run(farAway)).length === 0 && (await run(moving)).length > 0, `only what is near ${place} to move`)
+    if (place !== '.final-copy') continue
+    const scene = await run(shownScene)
+    await delay(500)
+    assert.deepEqual(await run(shownScene), scene, 'The scenes wait until they are visible')
+  }
+  // Another tab is in front.
+  await run(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await until(async () => (await run(moving)).length === 0, 'everything to stop in a hidden tab')
+})
+
+test('whoever prefers reduced motion gets none', options, async (context) => {
+  const { call, run } = await open(context, { reducedMotion: true })
+  await run(startClock)
+  assert.ok(['', '0deg'].includes(await tilt(call, run)), 'The picture must not follow the mouse')
+  const scene = await run(shownScene)
+  for (const place of ['.hero-copy', '.scene-console', '.progress-track', '.sprite-pet', '.final-copy']) {
+    await run(show, place)
+    await delay(150)
+    assert.deepEqual(await run(moving), [], `Nothing may move at ${place}`)
+  }
+  assert.deepEqual(await run(shownScene), scene, 'The scenes must not take turns')
+  assert.ok(await run(barWidth) > 100, 'The bar must be full')
+  assert.deepEqual(await run(() => [...document.querySelectorAll('*')].filter((element) => {
+    const { transitionDuration, scrollBehavior } = getComputedStyle(element)
+    return scrollBehavior !== 'auto' || transitionDuration.split(',').some((time) => parseFloat(time) > 0.001)
+  }).map((element) => element.className || element.localName)), [], 'Buttons and scrolling must not glide either')
+  assert.equal(await run(() => getComputedStyle(document.querySelector('.motion-toggle')).visibility), 'hidden', 'There is nothing to pause')
+
+  // The setting can change while the page is open.
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+  await until(async () => (await run(moving)).length > 0, 'the animations after the setting has changed')
+})
+
+test('the Codex pet shows whole frames, all 88 of them', options, async (context) => {
+  const { run } = await open(context)
+  await run(show, '.sprite-pet')
+  await until(() => run(() => document.querySelector('.sprite-sheet')?.getAnimations().length === 1), 'the Codex pet')
+  const { window: size, places } = await run(() => {
+    const { clientWidth, clientHeight } = document.querySelector('.sprite-pet')
+    const frames = document.querySelector('.sprite-sheet').getAnimations()[0].effect.getKeyframes()
+    return { window: [clientWidth, clientHeight], places: frames.map((frame) => frame.transform.match(/-?[\d.]+(?=px)/g).map(Number)) }
+  })
+  assert.deepEqual(size, [192, 208])
+  assert.ok(places.every(([x, y]) => -x % 192 === 0 && -y % 208 === 0 && x <= 0 && x > -1536 && y <= 0 && y > -2288), 'Each step must show one frame')
+  assert.equal(new Set(places.map(String)).size, 88)
 })
 
 test('no text is cut off, at any width', options, async (context) => {
@@ -180,6 +314,10 @@ test('no text is cut off, at any width', options, async (context) => {
       return left < -0.5 || right > innerWidth + 0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden'
     }).map((element) => `${element.className || element.localName}: ${element.textContent.slice(0, 20)}`))
     assert.deepEqual(outside, [], `At ${width} px`)
+    const missing = await run(() => [
+      'h1', '.hero-lede', '.hero-actions .button-primary', '.hero-pet', '.speech-bubble', '.scene-tabs', '.control-window img', '.final-copy .button-dark',
+    ].filter((part) => !document.querySelector(part).checkVisibility({ opacityProperty: true, visibilityProperty: true })))
+    assert.deepEqual(missing, [], `At ${width} px, hidden`)
   }
 })
 
