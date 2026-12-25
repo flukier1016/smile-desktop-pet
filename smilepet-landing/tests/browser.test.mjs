@@ -185,3 +185,67 @@ test('no headline ends with a stray character', options, async (context) => {
     assert.deepEqual(strays, [], `At ${width} px`)
   }
 })
+
+test('text stands out from its background (WCAG AA)', options, async (context) => {
+  const { call, resize, run } = await open(context, { reducedMotion: true })
+  const canvas = await open(context, { url: 'about:blank' })
+  await run(() => document.querySelectorAll('img').forEach((image) => { image.loading = 'eager' }))
+  // Every scene brings its own color.
+  for (const [width, scene] of [[390, 1], [1366, 1], [1366, 2], [1366, 3], [1366, 4]]) {
+    await resize(width)
+    await run(click, `.scene-tabs button:nth-child(${scene})`)
+    await until(() => run(() => [...document.images].every((image) => image.complete)), 'the pictures')
+    // Where each text is and which color it has. Then the text goes, and the picture shows what is behind it.
+    const texts = await run(() => {
+      const found = []
+      for (const element of document.querySelectorAll('main *')) {
+        const text = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+        if (!text || element.closest('.huge-scene-number, [aria-hidden=true]') || !element.checkVisibility()) continue
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        const { x, y, width: w, height: h } = range.getBoundingClientRect()
+        if (x < 0 || x + w > innerWidth) continue
+        const style = getComputedStyle(element)
+        let opacity = 1
+        for (let parent = element; parent; parent = parent.parentElement) opacity *= getComputedStyle(parent).opacity
+        const isLarge = parseFloat(style.fontSize) >= 24 || parseFloat(style.fontSize) >= 18.66 && style.fontWeight >= 700
+        found.push({
+          name: `${element.className || element.localName} in ${element.parentElement.className || element.parentElement.localName}`,
+          text: text.textContent.trim().slice(0, 20), color: style.color, opacity, needed: isLarge ? 3 : 4.5,
+          box: [x + scrollX, y + scrollY, w, h],
+        })
+      }
+      document.querySelectorAll('main *').forEach((element) => element.style.setProperty('color', 'transparent', 'important'))
+      return found
+    })
+    const { cssContentSize } = await call('Page.getLayoutMetrics')
+    const { data } = await call('Page.captureScreenshot', {
+      captureBeyondViewport: true, optimizeForSpeed: true, clip: { x: 0, y: 0, width, height: cssContentSize.height, scale: 1 },
+    })
+    const faint = await canvas.run(async (picture, items) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${picture}`
+      await image.decode()
+      const context2d = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+      const luminance = (color) => {
+        const [red, green, blue] = color.map((value) => value / 255).map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+      }
+      context2d.imageSmoothingQuality = 'high'
+      return items.map((item) => {
+        context2d.globalAlpha = 1
+        context2d.drawImage(image, ...item.box, 0, 0, 1, 1)
+        const back = luminance([...context2d.getImageData(0, 0, 1, 1).data].slice(0, 3))
+        context2d.globalAlpha = item.opacity
+        context2d.fillStyle = item.color
+        context2d.fillRect(0, 0, 1, 1)
+        const front = luminance([...context2d.getImageData(0, 0, 1, 1).data].slice(0, 3))
+        return { ...item, ratio: (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) }
+      }).filter((item) => item.ratio < item.needed)
+        .map((item) => `${item.ratio.toFixed(2)} of ${item.needed}: ${item.name}: ${item.text}`)
+    }, data, texts)
+    assert.ok(texts.length > 100)
+    assert.deepEqual(faint, [], `At ${width} px, scene ${scene}`)
+    await run(() => document.querySelectorAll('main *').forEach((element) => element.style.removeProperty('color')))
+  }
+})

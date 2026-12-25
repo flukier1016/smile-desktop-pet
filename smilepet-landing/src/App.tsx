@@ -327,10 +327,11 @@ function LandingContent() {
 
       <div className="marquee" data-motion-region="" data-active="false" aria-label="肉鱼支持的场景">
         <div className="marquee-track">
+          {/* The second half only fills the gap that the moving first half leaves. */}
           {[...marqueeItems, ...marqueeItems].map((item, index) => (
-            <span key={`${item}-${index}`}>
+            <span key={`${item}-${index}`} aria-hidden={index >= marqueeItems.length || undefined}>
               {item}
-              <i>✦</i>
+              <i aria-hidden="true">✦</i>
             </span>
           ))}
         </div>
@@ -581,11 +582,11 @@ function LandingContent() {
             <Settings2 size={14} />
           </div>
           <div className="terminal-code">
-            <span><i>01</i><b>$</b> ./scripts/install-codex-skin.sh</span>
-            <span><i>02</i><em>✓</em> Codex bundle verified</span>
-            <span><i>03</i><em>✓</em> 88-frame sprite installed</span>
-            <span><i>04</i><em>✓</em> config backup secured · 0600</span>
-            <span><i>05</i><b>→</b> Rouyu mode is ready</span>
+            <span><i aria-hidden="true">01</i><b>$</b> ./scripts/install-codex-skin.sh</span>
+            <span><i aria-hidden="true">02</i><em>✓</em> Codex bundle verified</span>
+            <span><i aria-hidden="true">03</i><em>✓</em> 88-frame sprite installed</span>
+            <span><i aria-hidden="true">04</i><em>✓</em> config backup secured · 0600</span>
+            <span><i aria-hidden="true">05</i><b>→</b> Rouyu mode is ready</span>
           </div>
           <div className="sprite-stage">
             <div className="sprite-grid" aria-hidden="true" />
