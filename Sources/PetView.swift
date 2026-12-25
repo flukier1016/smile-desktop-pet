@@ -50,7 +50,7 @@ final class PetView: NSView {
     private let caption = CALayer()
     private(set) var message: String?
     private var scene: PetScene = .companion
-    private var messageTimer: Timer?
+    private(set) var messageTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var windowObserver: NSObjectProtocol?
     private var systemSuspended = false
@@ -402,18 +402,23 @@ final class PetView: NSView {
     }
 
     func showMessage(_ text: String, duration: TimeInterval) {
+        showMessages([(text, duration)])
+    }
+
+    /// Shows one after the other. A new message replaces everything still waiting.
+    func showMessages(_ messages: [(text: String, duration: TimeInterval)]) {
         messageTimer?.invalidate()
-        if message != text {
-            message = text
+        messageTimer = nil
+        if message != messages.first?.text {
+            message = messages.first?.text
             updateCaption()
         }
-        messageTimer = Timer(timeInterval: max(0.01, duration), repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.message = nil
-            self.messageTimer = nil
-            self.updateCaption()
+        guard let current = messages.first else { return }
+        let timer = Timer(timeInterval: max(0.01, current.duration), repeats: false) { [weak self] _ in
+            self?.showMessages(Array(messages.dropFirst()))
         }
-        if let messageTimer { RunLoop.main.add(messageTimer, forMode: .common) }
+        RunLoop.main.add(timer, forMode: .common)
+        messageTimer = timer
     }
 
     func setScene(_ newScene: PetScene) {

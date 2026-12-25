@@ -10,6 +10,12 @@ enum PetControllerTests {
         var showsImmediately = true
         var reducesMotion = false
         var permission = false
+        var application: ForegroundApp?
+        var time = Date()
+        /// How often the app in front and its window were looked at.
+        private(set) var looks = (app: 0, window: 0)
+        var answer = NSApplication.ModalResponse.alertSecondButtonReturn
+        var opened: [URL] = []
         var sounds: [String] = []
         var alerts: [String] = []
         var scheduled: [(delay: TimeInterval, work: DispatchWorkItem)] = []
@@ -27,10 +33,13 @@ enum PetControllerTests {
                 ),
                 makeAwareness: { defaults in
                     AwarenessEngine(
-                        defaults: defaults, applicationProvider: { nil },
+                        defaults: defaults,
+                        applicationProvider: { self.looks.app += 1; return self.application },
                         permissionCheck: { self.permission },
                         permissionRequest: { self.permission },
-                        idleTimeProvider: { 1 }, recognizer: { _, done in done(("", "")) }
+                        idleTimeProvider: { 1 }, isLowPower: { false },
+                        reader: { _, _, done in self.looks.window += 1; done(WindowReading()) },
+                        now: { self.time }
                     )
                 },
                 loadSprite: { sprite },
@@ -39,8 +48,9 @@ enum PetControllerTests {
                 hide: { _ in self.visible = false },
                 ask: { alert in
                     self.alerts.append(alert.messageText)
-                    return .alertSecondButtonReturn
+                    return self.answer
                 },
+                open: { self.opened.append($0) },
                 playSound: { self.sounds.append($0) },
                 schedule: { self.scheduled.append(($0, $1)) }
             ))
@@ -83,7 +93,7 @@ enum PetControllerTests {
 
     private enum Tag {
         static let quiet = 102, mini = 201, standard = 202, large = 203
-        static let awareness = 301, ocr = 302, pause = 303, fastOCR = 311, companion = 401
+        static let awareness = 301, ocr = 302, pause = 303, source = 306, fastOCR = 311, companion = 401
     }
 
     static func run(sprite: NSImage) {
@@ -92,7 +102,10 @@ enum PetControllerTests {
         hidingKeepsThePlace(sprite)
         quietModeIgnoresClicks(sprite)
         previewCanAlwaysEnd(sprite)
-        deniedPermissionLeavesOCROff(sprite)
+        permissionDecidesAboutOCR(sprite)
+        unseenPetDoesNotLook(sprite)
+        menuKnowsThatAPauseIsOver(sprite)
+        fortuneAndNewsAreBothShown(sprite)
         walkingFitsAnyScreen(sprite)
         midnightClearsTheMenu(sprite)
         meetingsStayQuiet(sprite)
@@ -182,8 +195,11 @@ enum PetControllerTests {
         expect(!host.isEnabled(Tag.pause), "There is nothing to pause while awareness is off")
         expect(!host.isEnabled(Tag.ocr) && !host.isEnabled(Tag.fastOCR), "OCR needs awareness")
 
+        let looks = host.looks.app
         host.preview(.jailWork)
         expectEqual(host.controller.currentScene, .jailWork, "A preview must work without awareness")
+        expectEqual(host.looks.app, looks, "Without awareness, a preview must not look at the app in front")
+        expectEqual(host.title(Tag.source), "来源：手动预览", "The menu must not name an app for a preview")
         expect(host.isEnabled(Tag.pause), "A preview without awareness must be possible to end")
         expectEqual(host.title(Tag.pause), "▶️ 结束预览", "The item must say what it does")
         host.choose(Tag.pause)
@@ -193,14 +209,81 @@ enum PetControllerTests {
         host.controller.stop()
     }
 
-    private static func deniedPermissionLeavesOCROff(_ sprite: NSImage) {
+    private static func permissionDecidesAboutOCR(_ sprite: NSImage) {
         let host = Host(sprite: sprite)
         host.choose(Tag.ocr)
-        expectEqual(host.alerts, ["需要屏幕录制权限"], "A denied permission must be explained")
-        expect(!host.controller.awarenessEngine.isOCREnabled && !host.isOn(Tag.ocr), "OCR must stay off without permission")
+        expectEqual(host.alerts, ["需要屏幕录制权限"], "A missing permission must be explained")
+        expect(!host.controller.awarenessEngine.isOCREnabled && !host.isOn(Tag.ocr), "“暂不开启” must leave OCR off")
         host.permission = true
         host.choose(Tag.ocr)
         expect(host.controller.awarenessEngine.isOCREnabled && host.isEnabled(Tag.fastOCR), "OCR must turn on with permission")
+        host.controller.stop()
+
+        // MANUAL.md: allow it in the settings, start the pet again, and OCR works.
+        let granting = Host(sprite: sprite) { $0.answer = .alertFirstButtonReturn }
+        granting.application = ForegroundApp(name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", processIdentifier: 8)
+        granting.choose(Tag.ocr)
+        expectEqual(granting.opened.count, 1, "“打开系统设置” must open the settings")
+        expect(granting.isOn(Tag.ocr) && granting.looks.window == 0, "OCR must wait for the permission")
+        expectEqual(granting.title(Tag.source), "来源：OCR 等待屏幕权限", "The menu must say what is missing")
+        granting.controller.stop()
+        let restarted = Host(sprite: sprite) {
+            $0.defaults.set(granting.defaults.bool(forKey: "screenOCREnabled"), forKey: "screenOCREnabled")
+            $0.permission = true
+            $0.application = granting.application
+        }
+        expectEqual(restarted.looks.window, 1, "After a restart with permission, OCR must start by itself")
+        restarted.controller.stop()
+    }
+
+    private static func unseenPetDoesNotLook(_ sprite: NSImage) {
+        let host = Host(sprite: sprite) {
+            $0.showsImmediately = false
+            $0.permission = true
+            $0.defaults.set(true, forKey: "screenOCREnabled")
+            $0.application = ForegroundApp(name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", processIdentifier: 8)
+        }
+        expect(host.looks == (0, 0), "Started behind a locked screen, the pet must not look at anything")
+        host.visible = true
+        host.controller.petView.refreshActivity()
+        expect(host.looks.app > 0 && host.looks.window == 1, "The pet must look as soon as it is seen")
+        host.controller.hideForFiveMinutes()
+        let looks = host.looks
+        host.time += 60
+        host.controller.awarenessEngine.refreshNow()
+        expect(host.looks == looks, "A hidden pet must not look")
+        host.controller.stop()
+    }
+
+    private static func menuKnowsThatAPauseIsOver(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.choose(Tag.pause)
+        expectEqual(host.title(Tag.pause), "▶️ 恢复自动切换", "A pause can be ended")
+        host.controller.hideForFiveMinutes()
+        host.time += 1801
+        host.controller.menuNeedsUpdate(host.controller.statusMenu)
+        expectEqual(host.title(Tag.pause), "⏸ 暂停感知 30 分钟", "The menu must notice that the pause ran out")
+        host.controller.stop()
+    }
+
+    private static func fortuneAndNewsAreBothShown(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.controller.pat()
+        host.controller.feed()
+        host.controller.praise()
+        host.controller.fortune()
+        let view = host.controller.petView!
+        expect(view.message?.hasPrefix(CompanionDailyContent.fortune()) == true, "The fortune itself must be shown")
+        host.controller.idleMoment()
+        expect(view.message?.hasPrefix(CompanionDailyContent.fortune()) == true, "Small talk must not cut the fortune short")
+        var shown = [view.message]
+        for _ in 0..<3 {
+            view.messageTimer?.fire()
+            shown.append(view.message)
+        }
+        expectEqual(shown[1], "今日照顾全部完成！连续 1 天 🔥", "Then the finished day")
+        expectEqual(shown[2], "升级啦！Lv.2 · 熟悉同桌 ✨", "Then the new level")
+        expectEqual(shown[3], nil, "Then silence")
         host.controller.stop()
     }
 
@@ -236,6 +319,7 @@ enum PetControllerTests {
         for _ in 0..<20 { host.controller.idleMoment() }
         expectEqual(host.controller.petView.message, greeting, "The pet must not chatter during a meeting")
         host.preview(.coding)
+        host.controller.petView.showMessages([])
         host.controller.idleMoment()
         expect(PetScene.coding.idlePhrases.contains(host.controller.petView.message ?? ""), "The pet chats again afterwards")
         host.controller.stop()

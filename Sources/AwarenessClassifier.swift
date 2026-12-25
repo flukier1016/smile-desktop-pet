@@ -10,6 +10,22 @@ enum AwarenessClassifier {
     /// Meetings and videos need no input, so the pet waits longer.
     static let watchingIdleLimit: TimeInterval = 30 * 60
 
+    /// What to know about an app before looking any closer. Only coding apps and
+    /// browsers are worth a picture: a chat, a letter, or an app the pet has never
+    /// heard of is not read, however long it is open.
+    static func profile(appName: String, bundleIdentifier: String) -> (isWork: Bool, evidence: WindowEvidence?) {
+        guard let app = app(appName, bundleIdentifier) else { return (false, .title) }
+        let evidence: WindowEvidence?
+        switch app.scene {
+        case .coding: evidence = .text
+        case .browsing: evidence = .addressBar
+        case .messaging: evidence = .title
+        case .writing where app.opensEveryDocument: evidence = .title
+        default: evidence = nil
+        }
+        return (longWork[app.scene] != nil, evidence)
+    }
+
     static func classify(
         appName: String,
         bundleIdentifier: String,
@@ -19,24 +35,19 @@ enum AwarenessClassifier {
         activeDuration: TimeInterval,
         hour: Int
     ) -> PetScene {
-        // WhatsApp's name starts with an invisible direction mark.
-        let name = appName.lowercased()
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
-        let identifier = bundleIdentifier.lowercased()
-        let title = windowTitle.lowercased()
-        let known = apps.first { $0.identifiers.contains { matches(identifier, $0) } }
-            ?? apps.first { $0.names.contains { matches(name, $0) } }
+        let title = withoutLookalikes(windowTitle.lowercased())
+        let known = app(appName, bundleIdentifier)
 
         var scene = known?.scene ?? .companion
         switch known?.scene {
         case .coding:
             scene = latestResult(in: "\(title)\n\(ocrText.lowercased())") ?? scene
         case .writing where known?.opensEveryDocument == true:
-            scene = documents.first { $0.words.last(in: title) != nil }?.scene ?? scene
+            scene = documents.first { $0.words.last(in: "\(title)\n\(normalized(appName))") != nil }?.scene ?? scene
         case .messaging where meetingWindow.last(in: title) != nil:
             scene = .meeting
         case .browsing, nil:
-            scene = page(title: title, appName: name, text: ocrText.lowercased()) ?? scene
+            scene = page(title: title, appName: normalized(appName), text: ocrText.lowercased()) ?? scene
         default:
             break
         }
@@ -155,10 +166,11 @@ enum AwarenessClassifier {
             "tv", "iina", "vlc*", "bilibili*", "哔哩哔哩*", "netflix", "爱奇艺*", "腾讯视频*", "优酷*", "芒果tv*", "抖音*"
         ]),
         App(scene: .gaming, identifiers: [
-            "com.valvesoftware.steam*", "com.riotgames.*", "net.battle.*", "com.apple.games", "com.apple.chess"
+            "com.valvesoftware.steam*", "com.riotgames.*", "net.battle.*", "com.blizzard.*", "com.apple.games",
+            "com.apple.chess"
         ], names: [
             "steam", "epic games*", "battle.net*", "minecraft*", "league of legends*", "英雄联盟*", "genshin impact*",
-            "原神*"
+            "原神*", "world of warcraft*", "魔兽世界*"
         ]),
         App(scene: .browsing, identifiers: [
             "com.apple.safari*", "com.google.chrome*", "company.thebrowser.*", "org.mozilla.firefox*",
@@ -179,6 +191,17 @@ enum AwarenessClassifier {
             "com.apple.finder", "com.apple.launchpad.launcher", "com.apple.apps.launcher", "com.apple.systempreferences"
         ], names: ["finder", "访达", "launchpad", "启动台", "system settings", "系统设置", "系统偏好设置"])
     ]
+
+    private static func app(_ appName: String, _ bundleIdentifier: String) -> App? {
+        let name = normalized(appName), identifier = bundleIdentifier.lowercased()
+        return apps.first { $0.identifiers.contains { matches(identifier, $0) } }
+            ?? apps.first { $0.names.contains { matches(name, $0) } }
+    }
+
+    /// WhatsApp's name starts with an invisible direction mark.
+    private static func normalized(_ appName: String) -> String {
+        appName.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+    }
 
     private static func matches(_ value: String, _ pattern: String) -> Bool {
         pattern.hasSuffix("*") ? value.hasPrefix(pattern.dropLast()) : value == pattern
@@ -300,6 +323,14 @@ enum AwarenessClassifier {
     }
 
     // MARK: - Words
+
+    /// Places that contain a keyword by accident: 南京东路 and 北京东站 are not the shop
+    /// 京东, and 国家会议中心 is not a meeting.
+    private static let lookalikes = regex("[南北东]京东|会议中心")
+
+    private static func withoutLookalikes(_ text: String) -> String {
+        lookalikes.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
+    }
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         // The patterns are constants, and the tests build every one of them.

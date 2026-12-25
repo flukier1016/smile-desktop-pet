@@ -21,6 +21,7 @@ enum TestMain {
             ("Awareness classifier", AwarenessClassifierTests.run),
             ("Awareness lifecycle", AwarenessLifecycleTests.run),
             ("OCR scan state", OCRScanStateTests.run),
+            ("Window reader", WindowReaderTests.run),
             ("Companion progress", CompanionProgressTests.run),
             ("Pet rendering", { PetRenderingTests.run(sprite: sprite, renderDirectory: renderDirectory) }),
             ("Pet controller", { PetControllerTests.run(sprite: sprite) }),

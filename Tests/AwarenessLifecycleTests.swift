@@ -1,14 +1,26 @@
 import AppKit
 
 enum AwarenessLifecycleTests {
-    private static let unknownApp = ForegroundApp(name: "Example", bundleIdentifier: "com.example.app", processIdentifier: 7)
-    private static let xcode = ForegroundApp(name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", processIdentifier: 8)
+    private static func app(_ name: String, _ bundle: String, _ pid: pid_t) -> ForegroundApp {
+        ForegroundApp(name: name, bundleIdentifier: bundle, processIdentifier: pid)
+    }
+    private static let unknownApp = app("Example", "com.example.app", 7)
+    private static let xcode = app("Xcode", "com.apple.dt.Xcode", 8)
+    private static let terminal = app("终端", "com.apple.Terminal", 9)
+    private static let safari = app("Safari浏览器", "com.apple.Safari", 10)
+    private static let wechat = app("微信", "com.tencent.xinWeChat", 11)
+    private static let music = app("音乐", "com.apple.Music", 12)
+    private static let word = app("Microsoft Word", "com.microsoft.Word", 13)
 
     static func run() {
         requestsAndResults()
-        timeAwayIsNotWork()
+        workIsOneStretch()
         resultsStayForAMoment()
-        textInReadingOrder()
+        onlyLooksWhereItHelps()
+        keepsTheInterval()
+        forgetsWhatItRead()
+        pausesAndPreviews()
+        lostCaptures()
     }
 
     /// An engine with a clock and a person that the test controls.
@@ -18,8 +30,13 @@ enum AwarenessLifecycleTests {
         var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
         var application: ForegroundApp?
         var idle: TimeInterval = 1
-        var screen: AwarenessEngine.Recognition = ("", "")
+        var lowPower = false
+        var answers = true
+        var screen = WindowReading()
+        private var pending: ((WindowReading) -> Void)?
+        private(set) var looks: [(evidence: WindowEvidence, pid: pid_t)] = []
         private(set) var durations: [TimeInterval] = []
+        private(set) var snapshots: [AwarenessSnapshot] = []
         private(set) var scenes: [PetScene] = []
         private(set) var engine: AwarenessEngine!
 
@@ -29,11 +46,21 @@ enum AwarenessLifecycleTests {
             defaults.set(8, forKey: "ocrInterval")
             engine = AwarenessEngine(
                 defaults: defaults, applicationProvider: { self.application }, permissionCheck: { true },
-                idleTimeProvider: { self.idle }, recognizer: { _, done in done(self.screen) }, now: { self.time }
+                idleTimeProvider: { self.idle }, isLowPower: { self.lowPower },
+                reader: { evidence, pid, done in
+                    self.looks.append((evidence, pid))
+                    if self.answers { done(self.screen) } else { self.pending = done }
+                },
+                now: { self.time }
             )
-            engine.onSnapshot = { snapshot, _ in self.durations.append(snapshot.activeDuration) }
-            engine.onSceneChange = { scene, _ in self.scenes.append(scene) }
+            engine.onSnapshot = { self.snapshots.append($0); self.durations.append($0.activeDuration) }
+            engine.onSceneChange = { self.scenes.append($0) }
             engine.start()
+            pump()
+        }
+
+        func answer() {
+            pending?(screen)
             pump()
         }
 
@@ -52,7 +79,7 @@ enum AwarenessLifecycleTests {
         }
     }
 
-    private static func timeAwayIsNotWork() {
+    private static func workIsOneStretch() {
         let desk = Desk(xcode)
         desk.work(minutes: 74)
         expectEqual(desk.durations.last, 74 * 60, "Work must add up while the person is there")
@@ -68,45 +95,169 @@ enum AwarenessLifecycleTests {
         expectEqual(desk.scenes.last, .coding, "Coming back from lunch must not count as more work")
         expect(desk.durations.last! <= 15, "The count must start again after a break")
 
+        // Nobody works an hour without looking at anything else.
+        desk.work(minutes: 30)
+        desk.application = wechat
+        desk.work(minutes: 4)
+        desk.application = terminal
+        desk.work(minutes: 30)
+        desk.application = safari
+        desk.work(minutes: 4)
+        desk.application = xcode
+        desk.work(minutes: 8)
+        expectEqual(desk.scenes.last, .jailWork, "A glance at a message must not end the stretch, nor must another work app")
+        desk.application = safari
+        desk.work(minutes: 6)
+        desk.application = xcode
+        desk.work(minutes: 1)
+        expectEqual(desk.scenes.last, .coding, "Six minutes elsewhere are a break")
+
         desk.work(minutes: 60)
         desk.wait(8 * 3600)
         expectEqual(desk.durations.last, 0, "A night asleep must not count as work")
-        desk.application = unknownApp
-        desk.wait(15)
-        desk.application = xcode
-        desk.wait(15)
-        expectEqual(desk.durations.last, 0, "Another app must start the count again")
+        desk.work(minutes: 10)
+        desk.time -= 24 * 3600
+        // The count starts again with the first look after the change.
+        desk.work(minutes: 75.25)
+        expectEqual(desk.scenes.last, .jailWork, "A clock set back must not stop the count")
         desk.engine.stop()
     }
 
     private static func resultsStayForAMoment() {
         let desk = Desk(xcode, ocr: true)
-        desk.screen = ("", "Build failed")
+        desk.screen.text = "Build failed"
         desk.wait(9)
         expectEqual(desk.scenes.last, .debugging, "A failed build must be noticed")
-        desk.screen = ("", "")
+        desk.screen.text = ""
         desk.wait(9)
         expectEqual(desk.scenes.last, .debugging, "The pet must not flicker between scenes")
         desk.wait(9)
         expectEqual(desk.scenes.last, .coding, "The alarm must end")
-        desk.screen = ("", "Build failed")
+        desk.screen.text = "Build failed"
         desk.wait(9)
         desk.application = unknownApp
-        desk.screen = ("", "")
+        desk.screen.text = ""
         desk.wait(1)
         expectEqual(desk.scenes.last, .companion, "Leaving the app must end the alarm at once")
         desk.engine.stop()
     }
 
-    private static func textInReadingOrder() {
-        func item(_ text: String, x: CGFloat, y: CGFloat) -> (text: String, box: CGRect) {
-            (text, CGRect(x: x, y: y, width: 0.2, height: 0.02))
+    private static func onlyLooksWhereItHelps() {
+        let desk = Desk(music, ocr: true)
+        desk.work(minutes: 1)
+        desk.application = word
+        desk.work(minutes: 1)
+        expect(desk.looks.isEmpty, "An app that says everything by its name must not be looked at")
+        expectEqual(desk.snapshots.last?.sourceLabel, "前台 App", "Only the app was used")
+        for (application, evidence) in [
+            (xcode, WindowEvidence.text), (safari, .addressBar), (wechat, .title), (unknownApp, .title)
+        ] {
+            desk.application = application
+            desk.wait(1)
+            expectEqual(desk.looks.last?.evidence, evidence, "\(application.name): no more than needed")
+            expectEqual(desk.looks.last?.pid, application.processIdentifier, "\(application.name): the frontmost app")
         }
-        expectEqual(AwarenessEngine.readingOrder([
-            item("Build succeeded", x: 0.1, y: 0.10), item("5 passed", x: 0.6, y: 0.502),
-            item("Build failed", x: 0.1, y: 0.90), item("1 failed", x: 0.1, y: 0.498)
-        ]), "Build failed\n1 failed 5 passed\nBuild succeeded", "Rows from top to bottom, words from left to right")
-        expectEqual(AwarenessEngine.readingOrder([]), "", "An empty window")
+        desk.engine.stop()
+    }
+
+    private static func keepsTheInterval() {
+        let desk = Desk(xcode, ocr: true)
+        desk.engine.setOCRInterval(30)
+        pump()
+        let first = desk.looks.count
+        desk.wait(15)
+        desk.wait(14)
+        expectEqual(desk.looks.count, first, "The window must not be read before the interval is over")
+        desk.wait(1)
+        expectEqual(desk.looks.count, first + 1, "The window must be read after 30 seconds")
+        desk.engine.readNow()
+        pump()
+        expectEqual(desk.looks.count, first + 2, "“立即识别一次” must not wait")
+        desk.time -= 3600
+        desk.wait(1)
+        expectEqual(desk.looks.count, first + 3, "A clock set back must not stop recognition for an hour")
+        desk.idle = 301
+        desk.work(minutes: 5)
+        expectEqual(desk.looks.count, first + 3, "Nobody is there, so nothing may be read")
+        desk.idle = 1
+        desk.wait(1)
+        expectEqual(desk.looks.count, first + 4, "Back at the desk, the window must be read at once")
+
+        // MANUAL.md: at least 30 seconds in Low Power Mode, however often apps change.
+        desk.engine.setOCRInterval(8)
+        pump()
+        desk.lowPower = true
+        desk.wait(31)
+        let saving = desk.looks.count
+        for index in 0..<10 {
+            desk.application = index.isMultiple(of: 2) ? terminal : xcode
+            desk.wait(2)
+        }
+        expectEqual(desk.looks.count, saving, "Switching apps must not break the promise of Low Power Mode")
+        desk.wait(10)
+        expectEqual(desk.looks.count, saving + 1, "Low Power Mode still reads every 30 seconds")
+        desk.engine.stop()
+    }
+
+    private static func forgetsWhatItRead() {
+        let desk = Desk(safari, ocr: true)
+        desk.screen = WindowReading(title: "论文写作入门 - YouTube", text: "youtube.com")
+        desk.wait(15)
+        expectEqual(desk.scenes.last, .entertainment, "A video in the browser")
+        expectEqual(desk.snapshots.last?.sourceLabel, "前台 App＋本地 OCR", "The source must be named")
+        desk.idle = 20 * 60
+        desk.wait(15)
+        expectEqual(desk.scenes.last, .entertainment, "Watching needs no input")
+        desk.idle = 31 * 60
+        desk.wait(15)
+        expectEqual(desk.scenes.last, .away, "Nobody watches for half an hour without moving")
+        desk.wait(15)
+        expectEqual(desk.snapshots.last?.windowTitle, "", "Nothing may be remembered while the person is away")
+        desk.engine.stop()
+    }
+
+    private static func pausesAndPreviews() {
+        let desk = Desk(xcode, ocr: true)
+        desk.engine.pause(for: 1800)
+        let (looks, snapshots) = (desk.looks.count, desk.snapshots.count)
+        desk.application = safari
+        desk.wait(1799)
+        expect(desk.looks.count == looks && desk.snapshots.count == snapshots, "Nothing may be looked at during a pause")
+        desk.wait(1)
+        expect(!desk.engine.isPaused && desk.looks.count == looks + 1, "A pause must end by itself")
+
+        desk.engine.preview(.meeting)
+        let seen = desk.snapshots.count
+        desk.wait(60)
+        expect(desk.snapshots.count == seen && desk.scenes.last == .meeting, "A preview must not look at the app in front")
+        desk.engine.stop()
+    }
+
+    private static func lostCaptures() {
+        let desk = Desk(xcode, ocr: true)
+        desk.answers = false
+        desk.wait(15)
+        let lost = desk.looks.count
+        desk.wait(15)
+        desk.wait(15)
+        expectEqual(desk.looks.count, lost, "Captures must not pile up")
+        desk.answers = true
+        desk.screen.text = "Build failed"
+        desk.wait(31)
+        expectEqual(desk.scenes.last, .debugging, "One capture that never reports back must not end recognition")
+        desk.engine.stop()
+
+        let slow = Desk(xcode, ocr: true)
+        slow.answers = false
+        slow.wait(8)
+        let looks = slow.looks.count
+        slow.time += 3
+        slow.answer()
+        slow.wait(26)
+        expectEqual(slow.looks.count, looks, "A reading that takes 3 seconds must not be repeated every 8")
+        slow.wait(1)
+        expectEqual(slow.looks.count, looks + 1, "A slow Mac still looks, only less often")
+        slow.engine.stop()
     }
 
     private static func requestsAndResults() {
@@ -116,20 +267,20 @@ enum AwarenessLifecycleTests {
         var permission = true
         var reads = 0
         var captures = 0
-        var completions: [(AwarenessEngine.Recognition) -> Void] = []
+        var completions: [(WindowReading) -> Void] = []
         var snapshots: [AwarenessSnapshot] = []
         var scenes: [PetScene] = []
         let engine = AwarenessEngine(
             defaults: defaults,
             applicationProvider: { reads += 1; return application },
             permissionCheck: { permission }, idleTimeProvider: { 1 },
-            recognizer: { _, completion in captures += 1; completions.append(completion) }
+            reader: { _, _, completion in captures += 1; completions.append(completion) }
         )
-        engine.onSnapshot = { snapshot, _ in snapshots.append(snapshot) }
-        engine.onSceneChange = { scene, _ in scenes.append(scene) }
+        engine.onSnapshot = { snapshots.append($0) }
+        engine.onSceneChange = { scenes.append($0) }
         engine.start()
         expect(captures == 1 && snapshots.count == 1, "App classification must not wait for OCR")
-        expect(!snapshots.last!.usedOCR, "No OCR source may be claimed before a result")
+        expect(snapshots.last!.evidence == nil, "No OCR source may be claimed before a result")
 
         application = nil
         engine.refreshNow()
@@ -137,49 +288,49 @@ enum AwarenessLifecycleTests {
         application = unknownApp
         engine.refreshNow()
         expect(captures == 1, "App switches must not queue extra captures")
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
-        expect(captures == 2 && !snapshots.last!.usedOCR, "An old app's text must be rejected")
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        expect(captures == 2 && snapshots.last!.evidence == nil, "An old app's text must be rejected")
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
-        expect(snapshots.last!.usedOCR && scenes.last == .research, "Current OCR must be delivered")
+        expect(snapshots.last!.evidence != nil && scenes.last == .research, "Current OCR must be delivered")
 
         engine.setOCRInterval(8)
         engine.pause(for: 600)
         let pausedCount = snapshots.count
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
         expect(snapshots.count == pausedCount, "Pause must reject pending OCR")
         engine.resumeAutomatic()
         engine.preview(.meeting)
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
         expect(scenes.last == .meeting, "Pending OCR must not override manual preview")
 
         engine.resumeAutomatic()
         engine.setOCREnabled(false)
         let disabledOCRCount = snapshots.count
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
-        expect(snapshots.count == disabledOCRCount + 1 && !snapshots.last!.usedOCR, "Turning OCR off must drop the pending result")
+        expect(snapshots.count == disabledOCRCount + 1 && snapshots.last!.evidence == nil, "Turning OCR off must drop the pending result")
         engine.setOCREnabled(true)
         engine.setEnabled(false)
         let disabledCount = snapshots.count
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
         expect(snapshots.count == disabledCount, "Disabled awareness must reject pending OCR")
 
         engine.setEnabled(true)
         permission = false
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
-        expect(!snapshots.last!.usedOCR && !engine.hasScreenCapturePermission,
+        expect(snapshots.last!.evidence == nil && !engine.hasScreenCapturePermission,
             "Revoking permission must clear cached OCR and its source label")
         permission = true
         engine.refreshNow()
         engine.setSuspended(true)
         let suspendedReads = reads
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
         engine.refreshNow()
         expect(reads == suspendedReads, "A hidden/locked pet must not read the foreground app")
@@ -187,14 +338,14 @@ enum AwarenessLifecycleTests {
         expect(!completions.isEmpty, "Wake must resume awareness")
         engine.stop()
         let stoppedReads = reads
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
         expect(reads == stoppedReads, "Stopped awareness must ignore callbacks")
         engine.start()
         expect(!completions.isEmpty, "The engine must restart after stop")
-        completions.removeFirst()(("Google Scholar", "research paper"))
+        completions.removeFirst()(WindowReading(title: "Google Scholar", text: "research paper"))
         pump()
-        expect(snapshots.last!.usedOCR, "OCR must work again after a restart")
+        expect(snapshots.last!.evidence != nil, "OCR must work again after a restart")
         engine.stop()
     }
 }

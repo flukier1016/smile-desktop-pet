@@ -58,6 +58,25 @@ enum AwarenessClassifierTests {
         buildResults()
         officeSuites()
         idleAndNight()
+        nothingMoreThanNeeded()
+    }
+
+    /// PRIVACY.md and MANUAL.md say which windows are read. This is that list.
+    private static func nothingMoreThanNeeded() {
+        let apps: [(name: String, bundle: String, isWork: Bool, evidence: WindowEvidence?)] = [
+            ("终端", "com.apple.Terminal", true, .text), ("Claude", "com.anthropic.claudefordesktop", true, .text),
+            ("Safari浏览器", "com.apple.Safari", false, .addressBar), ("Google Chrome", "com.google.Chrome", false, .addressBar),
+            ("微信", "com.tencent.xinWeChat", false, .title), ("WPS Office", "", true, .title),
+            ("Banking", "com.example.bank", false, .title), ("Microsoft Excel", "com.microsoft.Excel", true, nil),
+            ("Microsoft Word", "com.microsoft.Word", true, nil), ("备忘录", "com.apple.Notes", true, nil),
+            ("邮件", "com.apple.mail", false, nil), ("预览", "com.apple.Preview", false, nil),
+            ("音乐", "com.apple.Music", false, nil), ("Zoom", "us.zoom.xos", false, nil)
+        ]
+        for app in apps {
+            let profile = AwarenessClassifier.profile(appName: app.name, bundleIdentifier: app.bundle)
+            expectEqual(profile.evidence, app.evidence, "\(app.name): what is read")
+            expectEqual(profile.isWork, app.isWork, "\(app.name): work or not")
+        }
     }
 
     private static func scene(
@@ -88,7 +107,12 @@ enum AwarenessClassifierTests {
             ("DingTalk", "com.alibaba.DingTalkMac", .messaging), ("TencentMeeting", "com.tencent.meeting", .meeting),
             ("Webex", "Cisco-Systems.Spark", .meeting), ("Microsoft Teams", "com.microsoft.teams2", .meeting),
             ("同花顺iFinD", "cn.com.10jqka.iFinDmac", .finance), ("Code", "com.microsoft.VSCode", .coding),
-            ("PyCharm", "com.jetbrains.pycharm", .coding), ("Warp", "dev.warp.Warp-Stable", .coding),
+            ("PyCharm", "com.jetbrains.pycharm", .coding), ("GoLand", "com.jetbrains.goland", .coding),
+            ("Cursor", "com.todesktop.230313mzl4w4u92", .coding), ("Warp", "dev.warp.Warp-Stable", .coding),
+            ("Zoom", "us.zoom.xos", .meeting), ("Zoom Workplace", "", .meeting),
+            ("Safari Technology Preview", "com.apple.SafariTechnologyPreview", .browsing),
+            ("LibreOffice Calc", "org.libreoffice.script", .spreadsheet), ("WPS Office", "", .writing),
+            ("World of Warcraft", "com.blizzard.worldofwarcraft", .gaming),
             ("Ghostty", "com.mitchellh.ghostty", .coding), ("Arc", "company.thebrowser.Browser", .browsing),
             ("Brave Browser", "com.brave.Browser", .browsing), ("\u{200E}WhatsApp", "net.whatsapp.WhatsApp", .messaging),
             ("IINA", "com.colliderli.iina", .entertainment), ("Notion Calendar", "com.cron.electron", .jailWork),
@@ -99,6 +123,7 @@ enum AwarenessClassifierTests {
             // A piece of a name proves nothing.
             ("Install Command Line Developer Tools", "com.example.installer", .companion),
             ("Search", "com.example.search", .companion), ("Email Archiver", "com.example.archiver", .companion),
+            ("Linear", "com.linear", .companion),
             ("Bookshelf Designer", "com.example.shelf", .companion), ("Sparkle Updater", "com.example.update", .companion),
             ("Everything", "com.example.everything", .companion), ("Windows App", "com.example.remote", .companion)
         ]
@@ -125,6 +150,8 @@ enum AwarenessClassifierTests {
             ("贵州茅台(600519)股票价格_行情_走势图—东方财富网", .finance), ("Budget - Google Sheets", .spreadsheet),
             ("Pitch - Google Slides", .presentation), ("Notes - Google Docs", .writing), ("1706.03762.pdf", .reading),
             ("Team meeting tips", .browsing), ("My portfolio", .browsing), ("Marxivism", .browsing),
+            ("【台灯】行情 报价 价格 评测-京东", .shopping), ("南京东路步行街_百度百科", .browsing),
+            ("北京东站到天津", .browsing), ("国家会议中心 - 官网", .browsing), ("会议中 - 产品周会", .meeting),
             ("github.com/example/pet", .browsing), ("", .browsing)
         ]
         for page in titles {

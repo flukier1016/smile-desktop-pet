@@ -57,6 +57,7 @@ struct PetSystem {
         NSApp.activate(ignoringOtherApps: true)
         return $0.runModal()
     }
+    var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var playSound: (String) -> Void = {
         NSSound(contentsOfFile: "/System/Library/Sounds/\($0).aiff", byReference: true)?.play()
     }
@@ -122,7 +123,7 @@ enum PetPlacement {
     }
 }
 
-final class PetController: NSObject, NSMenuItemValidation {
+final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private let system: PetSystem
     private var defaults: UserDefaults { system.defaults }
     private let baseWindowSize = NSSize(width: 320, height: 430)
@@ -176,6 +177,8 @@ final class PetController: NSObject, NSMenuItemValidation {
             NotificationCenter.default.addObserver(self, selector: #selector(dayChanged), name: name, object: nil)
         }
 
+        // Started behind a locked screen, the pet is not seen and must not look either.
+        awarenessEngine.setSuspended(!petView.isActive)
         awarenessEngine.start()
         showFirstRunCompanionWelcomeIfNeeded()
     }
@@ -295,7 +298,13 @@ final class PetController: NSObject, NSMenuItemValidation {
 
         menu.addItem(.separator())
         addMenuItem("退出肉鱼桌宠", action: #selector(quit), to: menu)
+        menu.delegate = self
         statusItem?.menu = menu
+    }
+
+    /// A pause that ran out or a new day may not have been announced by anything.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        updateMenuStates()
     }
 
     private func addMenuItem(_ title: String, action: Selector, to menu: NSMenu) {
@@ -554,13 +563,13 @@ final class PetController: NSObject, NSMenuItemValidation {
         petView.onActivityChange = { [weak self] active in
             self?.updateBackgroundActivity(active)
         }
-        awarenessEngine.onSnapshot = { [weak self] snapshot, _ in
+        awarenessEngine.onSnapshot = { [weak self] snapshot in
             guard let self else { return }
             self.lastAwarenessSnapshot = snapshot
             self.updateMenuStates()
         }
-        awarenessEngine.onSceneChange = { [weak self] scene, snapshot in
-            self?.applyScene(scene, snapshot: snapshot)
+        awarenessEngine.onSceneChange = { [weak self] scene in
+            self?.applyScene(scene)
         }
     }
 
@@ -571,7 +580,7 @@ final class PetController: NSObject, NSMenuItemValidation {
         updateMenuStates()
     }
 
-    private func applyScene(_ scene: PetScene, snapshot: AwarenessSnapshot?) {
+    private func applyScene(_ scene: PetScene) {
         guard currentScene != scene else { return }
         setScene(scene)
 
@@ -618,6 +627,7 @@ final class PetController: NSObject, NSMenuItemValidation {
     }
 
     private func awarenessSourceMenuTitle() -> String {
+        guard awarenessEngine.selectedManualScene == nil else { return "来源：手动预览" }
         guard awarenessEngine.isEnabled else { return "来源：自动感知已关闭" }
         if awarenessEngine.isOCREnabled && !awarenessEngine.hasScreenCapturePermission {
             return "来源：OCR 等待屏幕权限"
@@ -669,8 +679,9 @@ final class PetController: NSObject, NSMenuItemValidation {
             awarenessEngine.setOCREnabled(true)
             petView.showMessage("本地 OCR 开启，只识别当前窗口，不保存截图。", duration: 5)
         } else {
-            awarenessEngine.setOCREnabled(false)
-            showScreenPermissionHelp()
+            // macOS often grants the permission only to a restarted app. Going to the
+            // settings means yes, so recognition starts by itself after that.
+            awarenessEngine.setOCREnabled(askForScreenPermission())
         }
         updateMenuStates()
     }
@@ -731,11 +742,11 @@ final class PetController: NSObject, NSMenuItemValidation {
 
     private func makeControlCenterState() -> ControlCenterState {
         let snapshot = lastAwarenessSnapshot
-        let foregroundApp = snapshot.flatMap {
-            $0.appName.isEmpty ? nil : $0.appName
-        } ?? (awarenessEngine.isEnabled ? "等待识别" : "自动感知已关闭")
+        let isPreview = awarenessEngine.selectedManualScene != nil
+        let foregroundApp = isPreview ? "手动预览"
+            : snapshot?.appName ?? (awarenessEngine.isEnabled ? "等待识别" : "自动感知已关闭")
         let source: String
-        if !awarenessEngine.isEnabled {
+        if isPreview || !awarenessEngine.isEnabled {
             source = "不读取前台 App"
         } else if awarenessEngine.isOCREnabled && !awarenessEngine.hasScreenCapturePermission {
             source = "OCR 等待权限"
@@ -774,8 +785,8 @@ final class PetController: NSObject, NSMenuItemValidation {
     }
 
     @objc private func refreshAwareness() {
-        awarenessEngine.refreshNow()
         petView.showMessage("正在看看你现在忙什么…", duration: 2.5)
+        awarenessEngine.readNow()
     }
 
     @objc private func toggleAwarenessPause() {
@@ -828,7 +839,7 @@ final class PetController: NSObject, NSMenuItemValidation {
         alert.informativeText = """
         默认模式只读取当前前台 App 的名称，不需要屏幕权限。
 
-        开启“本地屏幕 OCR”后，肉鱼桌宠只截取当前前台窗口，在本机内存中识别文字；不保存截图、不写入识别文字、不联网、不上传。
+        开启“本地屏幕 OCR”后，只有编程 App 和浏览器的前台窗口会被截取，在本机内存中识别文字；聊天、邮件、文档等其他 App 不截图。不保存截图和文字，不联网，不上传。
 
         你可以随时从菜单关闭 OCR，或在系统设置中撤销屏幕录制权限。
         """
@@ -839,31 +850,31 @@ final class PetController: NSObject, NSMenuItemValidation {
         }
     }
 
-    private func showScreenPermissionHelp() {
+    /// Returns whether the person went on to grant the permission.
+    private func askForScreenPermission() -> Bool {
         let alert = NSAlert()
         alert.messageText = "需要屏幕录制权限"
         alert.informativeText = """
         本地 OCR 需要 macOS 的“屏幕与系统音频录制”权限。识别只在本机完成，不保存或上传画面。
 
-        授权后若没有立即生效，请退出并重新打开肉鱼桌宠。
+        授权后若没有立即生效，请退出并重新打开肉鱼桌宠，OCR 会自动开始。
         """
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "暂不开启")
-        if system.ask(alert) == .alertFirstButtonReturn {
-            openScreenPermissionSettings()
-        }
+        guard system.ask(alert) == .alertFirstButtonReturn else { return false }
+        openScreenPermissionSettings()
+        return true
     }
 
     private func openScreenPermissionSettings() {
-        guard let url = URL(
-            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-        ) else { return }
-        NSWorkspace.shared.open(url)
+        system.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
     }
 
     @objc func idleMoment() {
         // "开会静音" means it: nothing chatters on a screen that may be shared.
-        guard petView.isActive, !clickThrough, !isQuiet, currentScene != .meeting else { return }
+        // Nor does it talk over something the person has just asked for.
+        guard petView.isActive, !clickThrough, !isQuiet, currentScene != .meeting,
+              petView.message == nil else { return }
         petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4)
         if Int.random(in: 0...2) == 0 {
             petView.bounce()
@@ -966,27 +977,21 @@ final class PetController: NSObject, NSMenuItemValidation {
         update: CompanionUpdate,
         duration: TimeInterval
     ) {
-        if update.didLevelUp {
-            petView.showMessage(
-                "升级啦！Lv.\(update.after.level) · \(update.after.levelTitle) ✨",
-                duration: 5
-            )
-            petView.party()
-        } else if update.didCompleteDailyCare {
-            petView.showMessage(
-                "今日照顾全部完成！连续 \(update.after.streak) 天 🔥",
-                duration: 5
-            )
-            petView.party()
-        } else if update.isFirstCareToday {
-            petView.showMessage(
-                "\(regularMessage)  今日 \(update.after.completedCareCount)"
-                    + "/\(update.after.careGoal) ✓",
-                duration: duration
-            )
-        } else {
-            petView.showMessage(regularMessage, duration: duration)
+        var news: [(text: String, duration: TimeInterval)] = []
+        if update.didCompleteDailyCare {
+            news.append(("今日照顾全部完成！连续 \(update.after.streak) 天 🔥", 5))
         }
+        if update.didLevelUp {
+            news.append(("升级啦！Lv.\(update.after.level) · \(update.after.levelTitle) ✨", 5))
+        }
+        if !news.isEmpty { petView.party() }
+        // The news replaces small talk, but a fortune is what the person asked for.
+        if news.isEmpty || update.action == .fortune {
+            let progress = update.isFirstCareToday
+                ? "  今日 \(update.after.completedCareCount)/\(update.after.careGoal) ✓" : ""
+            news.insert((regularMessage + progress, duration), at: 0)
+        }
+        petView.showMessages(news)
     }
 
     @objc func hideForFiveMinutes() {
