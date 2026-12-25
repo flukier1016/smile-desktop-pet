@@ -19,7 +19,7 @@ const chromePath = [
 ].find((path) => path && existsSync(path))
 const options = { skip: !chromePath && !process.env.CI && 'Chrome is not installed', timeout: 60_000 }
 
-let chrome, profile, server, address
+let chrome, profile, server, address, isReady
 let lastId = 0
 const replies = new Map()
 const listeners = new Map()
@@ -49,7 +49,7 @@ function receive({ id, method, params, sessionId, result, error }) {
   else reply.resolve(result)
 }
 
-before(async () => {
+const start = async () => {
   if (options.skip) return
   assert.ok(chromePath, 'These tests need Chrome. Set CHROME_PATH if it is somewhere else.')
   server = await createStaticServer()
@@ -75,9 +75,11 @@ before(async () => {
     rest = messages.pop()
     for (const message of messages) receive(JSON.parse(message))
   })
-})
-
+}
+before(() => isReady = start())
 after(async () => {
+  // Node does not wait for it if no test has the name that somebody asked for.
+  await isReady
   if (!chrome) return
   send('Browser.close').catch(() => {})
   await end.catch(() => {})
@@ -185,13 +187,27 @@ const moving = () => document.getAnimations().filter((animation) => animation.pl
   .map((animation) => animation.effect.target.className || animation.effect.target.localName)
 const click = (selector) => document.querySelector(selector).click()
 const show = (selector) => document.querySelector(selector).scrollIntoView({ block: 'center', behavior: 'instant' })
+const isShown = (selector) => document.querySelector(selector).checkVisibility()
 const barWidth = () => document.querySelector('.progress-track i').getBoundingClientRect().width
-/** Text with a box that is too small for it, or beside the window. */
+/** Text with a box that is too small for it, behind the edge of another box, or beside the window. */
 const cutOff = () => [...document.querySelectorAll('main *')].filter((element) => {
-  const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-  if (!hasText || element.closest('.marquee, [aria-hidden=true], .visually-hidden') || !element.checkVisibility()) return false
+  const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.data.trim())
+  if (!texts.length || element.closest('.marquee, [aria-hidden=true], .visually-hidden') || !element.checkVisibility()) return false
   const { left, right } = element.getBoundingClientRect()
-  return left < -0.5 || right > innerWidth + 0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden'
+  if (left < -0.5 || right > innerWidth + 0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden') return true
+  const lines = texts.flatMap((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return [...range.getClientRects()]
+  })
+  for (let box = element; box !== document.body; box = box.parentElement) {
+    if (getComputedStyle(box).overflowY === 'visible') continue
+    const edge = box.getBoundingClientRect()
+    // The letters fill about three fifths of the height.
+    if (lines.some((line) => line.left < edge.left - 1 || line.right > edge.right + 1
+      || line.top + line.height / 5 < edge.top || line.bottom - line.height / 5 > edge.bottom)) return true
+  }
+  return false
 }).map((element) => `${element.className || element.localName}: ${element.textContent.slice(0, 20)}`)
 /** Lines of text on top of each other. */
 const covered = () => {
@@ -553,7 +569,7 @@ test('no headline ends with a stray character', options, async (context) => {
 })
 
 test('without JavaScript, the page shows everything and no button that does nothing', options, async (context) => {
-  const { resize, run } = await open(context, { scripts: false })
+  const { call, resize, run } = await open(context, { scripts: false })
   for (const width of [390, 820, 1000, 1366]) {
     await resize(width)
     assert.deepEqual(await run(() => {
@@ -571,13 +587,20 @@ test('without JavaScript, the page shows everything and no button that does noth
       }
     }), { title: true, progress: true, codexPet: true, buttons: 0, empty: 0, isWide: true, cutOff: 0 }, `At ${width} px`)
   }
+  await call('Emulation.setEmulatedMedia', { media: 'print' })
+  const { backgroundImage, backgroundPosition, printColorAdjust } = await run(() => {
+    const { backgroundImage, backgroundPosition, printColorAdjust } = getComputedStyle(document.querySelector('.sprite-pet'))
+    return { backgroundImage, backgroundPosition, printColorAdjust }
+  })
+  assert.match(backgroundImage, /spritesheet\.webp/, 'The Codex pet is on paper, too')
+  assert.deepEqual([backgroundPosition, printColorAdjust], ['0px -624px', 'exact'])
 })
 
-test('on paper, the text is dark, the bar is full, and the navigation covers nothing', options, async (context) => {
+test('on paper, the text is dark, the bar is full, the chosen scene shows, and the navigation covers nothing', options, async (context) => {
   const { call, run } = await open(context)
   await call('Emulation.setEmulatedMedia', { media: 'print' })
   assert.ok(await run(barWidth) > 100)
-  // Browsers leave out backgrounds on paper, or paint them white. The bar is nothing else.
+  // Browsers leave out backgrounds on paper, or paint them white. The marker and the bar are nothing else.
   const { backgrounds, colors } = await run(() => {
     const styles = [...document.querySelectorAll('html, body, body *')]
       .flatMap((element) => [undefined, '::before', '::after'].map((part) => [element, getComputedStyle(element, part)]))
@@ -587,10 +610,12 @@ test('on paper, the text is dark, the bar is full, and the navigation covers not
       colors: [...new Set(styles.map(([, style]) => style.color))],
     }
   })
-  assert.deepEqual(backgrounds, ['progress-track', 'progress-track'])
+  assert.deepEqual(backgrounds, ['active', 'progress-track', 'progress-track'])
   assert.deepEqual(colors, ['rgb(33, 27, 24)'])
-  const printed = (parts) => parts.map((part) => getComputedStyle(document.querySelector(part)))
+  assert.equal(await run(isShown, '.huge-scene-number'), false, 'Almost invisible on the screen, and black on paper')
+  const printed = (parts, pseudo) => parts.map((part) => getComputedStyle(document.querySelector(part), pseudo))
     .map((style) => `${style.printColorAdjust} ${style.backgroundColor}`)
+  assert.deepEqual(await run(printed, ['.scene-tabs .active'], '::after'), ['exact rgb(33, 27, 24)'])
   assert.deepEqual(await run(printed, ['.progress-track', '.progress-track i']), ['exact rgba(33, 27, 24, 0.14)', 'exact rgb(33, 27, 24)'])
   const cards = await run(printed, ['.speech-bubble', '.scene-chip', '.scene-panel', '.privacy-panel', '.floating-badge'])
   assert.deepEqual([...new Set(cards)], ['exact rgb(255, 255, 255)'], 'The cards lie on top of the picture')
@@ -601,13 +626,62 @@ test('on paper, the text is dark, the bar is full, and the navigation covers not
   }), ['static', true, true], 'A fixed navigation would be on top of every page')
 })
 
-test('the chosen scene and the bar show in the colors of the system, too', options, async (context) => {
-  const { call, run } = await open(context)
-  await call('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
-  const [page, marker, bar] = await run(() => [['body'], ['.scene-tabs .active', '::after'], ['.progress-track i']]
-    .map(([selector, part]) => getComputedStyle(document.querySelector(selector), part).backgroundColor))
-  assert.notEqual(marker, page)
-  assert.notEqual(bar, page)
+test('in the colors of the system, too, the chosen scene and the bar show, and every headline is complete', options, async (context) => {
+  const { call, resize, run } = await open(context, { reducedMotion: true })
+  const canvas = await open(context, { url: 'about:blank' })
+  await call('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'forced-colors', value: 'active' }],
+  })
+  /** How much of each headline is letters, in pixels. */
+  const letters = async () => {
+    const found = []
+    for (const { name, box } of await run(() => [...document.querySelectorAll('main h1, main h2')].map((headline) => {
+      const { x, y, width, height } = headline.getBoundingClientRect()
+      return { name: headline.textContent, box: { x: x + scrollX, y: y + scrollY, width, height } }
+    }))) {
+      const { data } = await call('Page.captureScreenshot', { captureBeyondViewport: true, clip: { ...box, scale: 1 } })
+      found.push({ name, pixels: await canvas.run(async (picture) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${picture}`
+        await image.decode()
+        const drawing = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')
+        drawing.drawImage(image, 0, 0)
+        const { data } = drawing.getImageData(0, 0, image.width, image.height)
+        const light = Uint8Array.from({ length: data.length / 4 }, (_, index) => 0.3 * data[index * 4] + 0.6 * data[index * 4 + 1] + 0.1 * data[index * 4 + 2])
+        return light.filter((value) => Math.abs(value - light[0]) > 60).length
+      }, data) })
+    }
+    return found
+  }
+  // The system puts a plate below every line, and that may cover the line above.
+  const setPlates = (hasPlates) => document.querySelectorAll('main :is(h1, h2), main :is(h1, h2) *').forEach((element) => {
+    element.style.setProperty('forced-color-adjust', hasPlates ? '' : 'none')
+    element.style.setProperty('color', hasPlates ? '' : 'CanvasText')
+  })
+  for (const width of [390, 1366]) {
+    await resize(width)
+    const found = await letters()
+    await run(setPlates, false)
+    const complete = await letters()
+    await run(setPlates, true)
+    assert.ok(complete.filter(({ pixels }) => pixels > 1000).length > 4, JSON.stringify(complete))
+    assert.deepEqual(found.map(({ name, pixels }, index) => ({ name, share: pixels / complete[index].pixels }))
+      .filter(({ share }) => share < 0.99), [], `At ${width} px`)
+  }
+  const [plain, ...colors] = await run(() => {
+    const sample = document.body.appendChild(document.createElement('i'))
+    sample.style.color = 'CanvasText'
+    return [...new Set([sample, ...document.querySelectorAll('main :is(h1, h2), main :is(h1, h2) *')].map((element) => getComputedStyle(element).color))]
+  })
+  assert.deepEqual(colors, [], `Every headline has the color ${plain}`)
+  const [chosen, marker, bar] = await run(() => {
+    const sample = document.body.appendChild(document.createElement('i'))
+    sample.style.background = 'Highlight'
+    return [getComputedStyle(sample), getComputedStyle(document.querySelector('.scene-tabs .active'), '::after'),
+      getComputedStyle(document.querySelector('.progress-track i'))].map((style) => style.backgroundColor)
+  })
+  assert.deepEqual([marker, bar], [chosen, chosen])
+  assert.equal(await run(isShown, '.huge-scene-number'), false, 'Almost invisible as a rule, and here as clear as any text')
 })
 
 test('text stands out from its background (WCAG AA)', options, async (context) => {

@@ -3056,9 +3056,9 @@ html[data-motion="paused"] .progress-track i {
 }
 
 /* Browsers print no backgrounds unless somebody asks for them. Chrome even paints them white,
-   also where they lie on top of something. So on paper, there is ink on white. The bar has no
-   other way to be seen, the cards need their white on top of the picture, and the navigation
-   would be on top of every page. */
+   also where they lie on top of something. So on paper, there is ink on white. The bar and the
+   marker of the chosen scene have no other way to be seen, the cards need their white on top of
+   the picture, and the navigation would be on top of every page. */
 @media print {
   *,
   *::before,
@@ -3069,6 +3069,7 @@ html[data-motion="paused"] .progress-track i {
     transition: none !important;
   }
 
+  .scene-tabs button.active::after,
   .progress-track,
   .progress-track i,
   .hero-stage .scene-chip,
@@ -3083,6 +3084,7 @@ html[data-motion="paused"] .progress-track i {
     background: var(--line) !important;
   }
 
+  .scene-tabs button.active::after,
   .progress-track i {
     background: var(--ink) !important;
   }
@@ -3108,10 +3110,10 @@ html[data-motion="paused"] .progress-track i {
     grid-template-columns: minmax(0, 1fr) fit-content(270px);
   }
 
+  /* On paper, too, where all other backgrounds are gone. */
   .sprite-pet {
-    background-image: url("/spritesheet.webp");
-    background-position: 0 -624px;
-    background-size: 1536px 2288px;
+    background: url("/spritesheet.webp") 0 -624px / 1536px 2288px no-repeat !important;
+    print-color-adjust: exact;
   }
 
   .motion-toggle {
@@ -3125,11 +3127,26 @@ html[data-motion="paused"] .progress-track i {
   }
 }
 
-/* With the few colors that somebody chose for the whole system, a background says nothing. */
+/* With the few colors that somebody chose for the whole system, a background says nothing.
+   And every line of text gets a plate, which covers the end of the line above it where the
+   lines are as close as in the headlines. */
 @media (forced-colors: active) {
   .scene-tabs button.active::after,
   .progress-track i {
     background: Highlight;
+  }
+
+  main h1,
+  main h1 *,
+  main h2,
+  main h2 * {
+    forced-color-adjust: none;
+    color: CanvasText !important;
+  }
+
+  .hero-copy h1 span::after,
+  .huge-scene-number {
+    display: none;
   }
 }
 
