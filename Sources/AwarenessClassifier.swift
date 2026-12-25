@@ -323,19 +323,19 @@ enum AwarenessClassifier {
 
     /// What only a tool prints.
     private static let breakdown = regex([
-        ":[0-9]+: ?(?:fatal )?error:", "\\([0-9]+(?:,[0-9]+)?\\): (?:fatal )?error\\b", "\\berror\\[e[0-9@]+\\]?:", "\\berror (?:ts|cs)[0-9]+:",
+        ":[0-9]+: ?(?:fatal )?error:", "\\([0-9]+(?:, ?[0-9]+)?\\): ?(?:fatal )?error\\b", "\\berror ?\\[e[0-9@]+\\]?:", "\\berror (?:ts|cs)[0-9]+:",
         "\\berror: ?(?:could not|cannot|failed|no such|unable|aborting|fatalerror)\\b", "\(start)error: ?.*\\b(?:failed|exited)\\b",
-        "\\berror during build\\b", "\\b(?:command failed|process (?:completed|finished)) with exit code \(some)",
+        "\\berror during build\\b", "\\blinker command failed\\b", "\\b(?:command failed|process (?:completed|finished)) with exit code \\W{0,3}\(some)",
         "\\bfatal: ?(?! ?(?:true|false|nil|null|bool(?:ean)?)\\b)", "\\bfatal error:", "\\bsegmentation fault\\b",
-        "\\btraceback ?[(il|]? ?most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: runtime error\\b",
+        "\\btraceback ?[(il|]? ?most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: ?runtime error\\b",
         "\\b(?:uncaught|unhandled) \\w*(?:exception|error)\\b", "\\bno module named\\b", "\\bcompilation failure\\b",
         "\\bnpm err(?:[!:]|or (?:code|errno|path|command)\\b)", "\\] ?(?:error|错误) \(some)", "\\*\\*\\* [^\\t]{0,80}\\b(?:error|错误) \(some)",
         ":[0-9]+: ?(?:致命)?错误:", "致命错误:", "(?:未捕获|未处理|未经处理)的?异常:",
         // Not every FAILED: source code has them, too.
-        "(?-i:\\bBUILD FAILURE\\b|\\b(?:BUILD|TESTS?) FAILED\\b|\\*\\* [A-Z ]+ FAILED|--- FAIL:|\\bERROR in \\S|\(start)FAIL(?:\\b(?!['\",]| =|:?\\s*\(none))|[a-z])"
+        "(?-i:\\bBUILD FAILURE\\b|\\b(?:BUILD|TESTS?) FAILED\\b|\\*\\* [A-Z ]+ FAILED|--- FAIL:|\\bERROR in(?: \\S|[.•])|\(start)FAIL(?:\\b(?!['\",]| =|:?\\s*\(none))|[a-z])"
             + "|\(start)FAILED(?: ?\\(|:? +\\S*[/.:]\\S|\(end))"
             // With so much room around them, brackets are read as other signs.
-            + "|\\[ *FAILED *\\]|\(start)(?:[LIl1] )?FAILED ?[\\]|)LIl1](?:\\s|$)|(?:\\.\\.\\.|…|result:) ?FAILED\\b"
+            + "|\\[ *FAILED *\\]|\(start)(?:[LIl1] )?FAILED ?[\\]|)LIl1](?:\\s|$)|(?:[.•]\\.\\.|…|result:) ?FAILED\\b"
             + "|> .+ FAILED\(end)|\\bFAILED in [0-9])"
     ].joined(separator: "|"), .caseInsensitive)
 
@@ -371,7 +371,7 @@ enum AwarenessClassifier {
         "失败(?:数|用例|测试)?:?\\s*\(none)", "\(none) ?(?:个|项|条)?(?:测试|用例|检查)?失败", "\(none) ?个错误",
         "\\bbuild (?:succeeded|finished (?:successfully|with exit code \(none))|success(?:ful)?(?= in [0-9]|\\s*(?:[.!,:(\\t]|$)))",
         "\\bbuild completed?(?= successfully\\b| in [0-9]| with (?:[0-9]+ )?warnings?\\b|\\s*(?:[.!,:(\\t]|$))", "\\bbuilt in [0-9.]+ ?m?s\\b",
-        "\\btests? succeeded\\b", "\\btest run successful\\b", "\\*\\* [a-z ]+ succeeded", "\\[ *PASSED *\\] ?\(some) tests?\\b",
+        "\\btests? succeeded\\b", "\\btest run successful\\b", "\\*\\* [a-z ]+ succeeded", "(?-i:\\bPASSED\\s*[\\])|JIl]?)\\s*\(some) tests?\\b",
         "\\bfinished.{0,60}target ?\\( ?s\\) in [0-9]",
         "\\b(?:successfully built|compiled successfully)\\b", "\\b(?:tests?|checks) passed\\b(?!:?\\s*\(none))",
         "\\ball (?:[0-9]+ )?(?:tests|checks|specs) (?:have |are )?pass(?:ed|ing)?\\b",
@@ -394,7 +394,7 @@ enum AwarenessClassifier {
     /// the title of a commit behind its number.
     private static let code = [
         "(?:^|[\\s(\\[{,:=|])[bfru]?(?:\"[^\"\\t]*|'[^'\\t]*|`[^`\\t]*)▣",
-        "[“「『《][^”」』》\\t]*▣", "\\{[^}\\t]*▣", "(?:^|\\s)(?://[/!]?|/\\*\\*?|<!--|#define)\\s[^\\t]*▣",
+        "[“「『《][^”」』》\\t]*▣", "”[^“”\\t]*▣[^“”\\t]*”", "\\{[^}\\t]*▣", "(?:^|\\s)(?:[/|]/[/!]?|/\\*\\*?|<!--|#define)\\s[^\\t]*▣",
         "\\becho\\b[^\\t]*▣", "▣(?:\\.[a-z]|</)", "(?:\\b(?:name|title|message)|标题|名称|关键词): ?\(near)▣",
         "▣: ?[\\w\\[\\], |.]+ = ", "▣ ?(?:[-+*/!]?=|={2,3}) *[^\\s=]",
         "\(start)(?:[0-9]+\\s+)?(?:\\w+[\"']?\\s*[:=][^\\t,]*)?▣[^\\t,]*,\(end)",
@@ -406,7 +406,7 @@ enum AwarenessClassifier {
 
     /// It did not happen, it may, or it is repaired.
     private static let noFailure = excuse(code + [
-        "(?:\(none)|\\bnone)\(outOf)(?:[0-9]+ ?)?▣", "(?:^|\\t)\\s*(?:[✓✔√✅]|ok [0-9]+\\b)[^\\t✗✘×❌]*▣", "□/|/□",
+        "(?:\(none)|\\bnone)\(outOf)(?:[0-9]+ ?)?▣", "(?:^|\\t)\\s*(?:[✓✔√✅]|ok [0-9]+\\b)[^\\t✗✘×❌]*▣", "\\b100% tests passed\\b[^\\t]*▣", "□/|/□",
         "\(ifs)\(near)▣", "\\b(?:when|whenever|once)\\b\(fillers)▣",
         "(?:\\b(?:why|where|previously)\\b|怎么(?!又)|为什么|为何)\(near)▣",
         "(?:之前|原来|先前|上次)(?:[的有会曾 ]|一直|经常|老是|总是?)*▣", "[、或]▣|▣[、或]", "▣(?: before\\b|了?(?:就|的话)|\(near)(?:吗|怎么办|[?]))",
@@ -484,7 +484,8 @@ enum AwarenessClassifier {
     ]
 
     /// Vision takes a slashed zero for one of these signs as well, or for two in a row. They
-    /// only mean zero next to a tool's words: at the start of a sentence, "•" begins a list.
+    /// only mean zero next to a tool's words, or where something is counted in Chinese: at the
+    /// start of a sentence, "•" begins a list.
     private static let misreadZero: NSRegularExpression = {
         let sign = "[obdpqe@ø•①②]", count = "(?-i:(?:tests? |checks? )?(?:fail(?:ed|ures?|ing)?|errors?(?:\\(s\\))?)(?!\\w))"
         let first = "(?<=^[^\\w\\t]{0,20}|\\t[^\\w\\t]{0,20})"
@@ -492,7 +493,7 @@ enum AwarenessClassifier {
             "(?<=[,;(|] {0,8}|\\bwith )\(sign)(?: [)|il])?(?= \(count))", "(?<![0-9.])0 [)|il](?= \(count))",
             "(?<=\\bfail {1,4}|\\b(?:failed|failures|errors)(?::[ \\t]{0,8}| ))\(sign)(?=\\s*(?:$|[\\t,;|]))",
             "\(first)\(sign)(?= \(count), (?:[0-9]|\(sign) ))", "\(first)[o@ø②](?= \(count)\\s*(?:$|[\\t,;)\\]]))",
-            "(?<=\\[ {0,20}|^)•(?= (?-i:tests failed)\\s*(?:$|\\]))"
+            "(?<=\\[ {0,20}|^)•(?= (?-i:tests failed)\\s*(?:$|\\]))", "(?<![a-z0-9])[@ø◎①②⑧oq](?= ?(?:个|条|项(?!目)))"
         ].joined(separator: "|"), .caseInsensitive)
     }()
 

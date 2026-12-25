@@ -211,7 +211,9 @@ enum AwarenessClassifierTests {
         "5 successes / 0 failures / 1 error / 0 pending", "Build finished with exit code 1", "警告 0 错误 2", "✓ 4 passed ✗ 1 failed", "怎么又构建失败了",
         "检查完成：2 erTOrS", "== 1 eITOr in 0.12s ===", "erTOr TS2304： Cannot find name'x'.", "FAILED | 4 passed | 1 falled (1 12ms ）", "[ERROR] Tests run: 5, Fallures: 2, Errors: 0",
         "error［E@425］：cannot find value ‘x'in this scope", "error［E04251: cannot find value x' in this scope", "npm ERR: code ELTFECYCLE",
-        "make： *** ［alLJ Error 1", "make： *** Lall」 Error 1", "FAILexample.com/pet/view 0.300s", "[build] 2 errors, 1 warning", "L FAILED 1 Pet.Layers (0 ms)", "• FAILED ］ Pet.Layers （0 ms）", "| FAILED | 1 test, listed below:", "［ FAILED 1 1 test, listed below：",
+        "pet.cpp（12）：error C2065：'x'： undeclared identifier", "pet. fs（3, 5）：error FS0039: The value'x' is not defined.", "error ［E0425］：cannot find value",
+        "panic:runtime error: index out of range ［3］ with length 3", "ERROR in•/src/pet.js", "ERROR in./src/pet.js", "test tests::layers •.. FAILED",
+        "clang: error: linker command failed with e) exit code 1", "error Command failed with exit code ] 1.", "make： *** ［alLJ Error 1", "make： *** Lall」 Error 1", "FAILexample.com/pet/view 0.300s", "[build] 2 errors, 1 warning", "L FAILED 1 Pet.Layers (0 ms)", "• FAILED ］ Pet.Layers （0 ms）", "| FAILED | 1 test, listed below:", "［ FAILED 1 1 test, listed below：",
         // The recognizer for Chinese prints signs in full width.
         "error：could not compile 'pet' due to 2 previous errors", "fatal：not a git repository （or any of the parent directories）：.git",
         "Traceback（most recent call last）：", "make： *** ［all］ Error 1", "✖ 5 problems （2 errors， 3 warnings）",
@@ -221,7 +223,8 @@ enum AwarenessClassifierTests {
     private static let successes = [
         "I've run the suite: all 24 tests passed.", "After the fix all 24 tests pass.", "When I ran it again all 24 tests passed.", "No code was changed and all 24 tests pass",
         "0 tests failed", "ø tests failed", "[         ø tests failed          ]", "[         • tests failed          ]", "• tests failed", "O failures", "• errors, o warnings", "• failed, 24 p passed", "0 errOIS， 0 warnings", "② ETTOr（s）",
-        "oK\texample.com/pet0.012s", "Finisheddev profile ［unoptimized + debuginfol target （s） in 9.52s",
+        "［ PASSED 5 tests.", "［ PASSED J 5 tests.", "［ PASSED\t］ 5 tests.", "◎个错误", "② 个错误", "共12项，②项失败", "共12项，Q项失败", "测试失败：② 个",
+        "通过12个，失败②个", "100% tests passed, b) tests failed out o\t5", "oK\texample.com/pet0.012s", "Finisheddev profile ［unoptimized + debuginfol target （s） in 9.52s",
         "Passed! - Failed:\t①，Passed：\t5，Skipped：\t0， Total：\t5", "# FAIL:  0", "[ FAIL 0 | WARN 0 | SKIP 0 | PASS 5 ]", "24 个测试通过，0 个测试失败",
         "0 of 24 tests failed", "None of the 24 tests failed", "24/24 tests passed", "PASSED: 5 FAILED: 0", "Passed 5 Failed 0", "Build finished with exit code 0",
         "All checks have passed", "All tests are passing", "All tests pass", "编译通过了",
@@ -258,7 +261,7 @@ enum AwarenessClassifierTests {
         "if (job.status === 'FAILED') {", "return FAILED;", "const STATUS = 'FAILED'", "const counts = { passed: 0, failed: 0 };", "  failed: 0,", "12   errors: 2,",
         "12 errors: list[str] = []", "12 failed += 1", "45 failures.append(line)", "print(\"Build failed\")", "throw new Error(\"Tests failed\")", "  title: '测试全部通过',",
         "echo \"Build succeeded\"", "echo Build failed", "raise ImportError(\"No module named \" + name)", "raise ValueError(f\"{count} tests failed\")", "// All tests passed", "return .debugging // build failed",
-        "(\"Executed 24 tests, with 0 failures\", .success),", "日志里写着“构建失败”，其实没事", "它在看到「构建失败」时抱头",
+        "(\"Executed 24 tests, with 0 failures\", .success),", "日志里写着“构建失败”，其实没事", "日志里写着”构建失败”，其实没事", "return .debugging |/ build failed", "它在看到「构建失败」时抱头",
         "/// Build failed", "<!-- Build failed -->", "#define FAILED 1", "<string>Build failed</string>", "  - name: Notify build failed", "标题：构建失败", "The log says \"Build failed\" now and then"
     ]
 
