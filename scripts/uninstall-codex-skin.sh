@@ -9,12 +9,13 @@ BACKUP_DIR="$HOME/.codex/theme-backups"
 BACKUP_POINTER="$BACKUP_DIR/smile-skin-latest-backup"
 
 # Empty if the backup was deleted. The skin can be removed without it, but the values
-# that it replaced are unknown then.
+# that it replaced are unknown then. Only the name counts, because the home folder may
+# have been called something else.
 backup=()
 if [[ -f "$BACKUP_POINTER" ]]; then
   pointer=$(<"$BACKUP_POINTER")
-  if [[ "$pointer" == "$BACKUP_DIR"/config-before-smile-skin-*.toml && -f "$pointer" ]]; then
-    backup=("$pointer")
+  if [[ "${pointer:t}" == config-before-smile-skin-*.toml && -f "$BACKUP_DIR/${pointer:t}" ]]; then
+    backup=("$BACKUP_DIR/${pointer:t}")
   fi
 fi
 

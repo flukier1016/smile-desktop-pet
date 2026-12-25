@@ -85,6 +85,21 @@ grep -q '^untouched = "still-here"$' "$config" || fail "Without a backup, anothe
 grep -q '^token = "keep"$' "$config" || fail "Without a backup, a new setting is gone"
 [[ ! -e "$codex/pets/xiaoxiao" ]] || fail "Without a backup, the pet is still there"
 
+# The home folder has another name now. The backup is still in it.
+cp "$fixture" "$config"
+skin install || fail "The installation before the move failed"
+print -r -- "/Users/before/.codex/theme-backups/${$(current_backup):t}" > "$backups/smile-skin-latest-backup"
+skin uninstall || fail "The removal after a move failed"
+cmp -s "$fixture" "$config" || fail "After a move, the old values must still be found"
+
+# The folder for pets is a link, and what it leads to is gone.
+mv "$codex/pets" "$sandbox/pets"
+ln -s "$sandbox/nowhere" "$codex/pets"
+skin install && fail "Without the folder for pets, the installation must fail"
+[[ -L "$codex/pets" ]] || fail "A failed installation must keep the link"
+rm "${codex:?}/pets"
+mv "$sandbox/pets" "$codex/pets"
+
 # A folder that cannot be written to: the message says that nothing was changed.
 cp "$config" "$sandbox/before.toml"
 ls -AR "$codex" > "$sandbox/before.txt"

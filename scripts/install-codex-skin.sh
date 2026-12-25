@@ -70,11 +70,12 @@ skin_tool="$work_dir/apply_codex_skin"
 xcrun --sdk macosx swiftc -parse-as-library "$PROJECT_DIR/Tools/apply_codex_skin.swift" -o "$skin_tool"
 
 # Empty if there is no usable backup. The tool then recognizes an installed skin itself.
+# Only the name counts, because the home folder may have been called something else.
 previous_backup=()
 if [[ -f "$BACKUP_POINTER" ]]; then
   old_pointer=$(<"$BACKUP_POINTER")
-  if [[ "$old_pointer" == "$BACKUP_DIR"/config-before-smile-skin-*.toml && -f "$old_pointer" ]]; then
-    previous_backup=("$old_pointer")
+  if [[ "${old_pointer:t}" == config-before-smile-skin-*.toml && -f "$BACKUP_DIR/${old_pointer:t}" ]]; then
+    previous_backup=("$BACKUP_DIR/${old_pointer:t}")
   fi
 fi
 
@@ -88,8 +89,8 @@ trial="$work_dir/trial.toml"
 cp "$before" "$trial"
 "$skin_tool" install "$trial" "${previous_backup[@]}"
 
-# Notes down what is new before it is there.
-is_new() { [[ -e "$1" ]] || created+=("$1"); }
+# Notes down what is new before it is there. A link that leads nowhere is not new.
+is_new() { [[ -e "$1" || -L "$1" ]] || created+=("$1"); }
 for folder in "$BACKUP_DIR" "${PET_DIR:h}" "$PET_DIR"; do
   is_new "$folder"
   mkdir -p "$folder"
