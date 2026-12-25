@@ -12,6 +12,8 @@ enum WindowReaderTests {
         parts()
         newestResultWins()
         slashedZeros()
+        languages()
+        mixedLines()
         addressBar()
     }
 
@@ -201,6 +203,38 @@ enum WindowReaderTests {
             }
             expectEqual(scene(of: "终端", "com.apple.Terminal", image, height: size.height, .text), .success,
                 "\(lines[0]) at \(Int(points)) points, \(isDark ? "dark" : "light")")
+        }
+    }
+
+    /// The English model has the last word on numbers, but it makes "143*" out of "构建失败".
+    private static func languages() {
+        let text = "构建失败：npm 有 2 errors。"
+        let line = WindowReader.Line(text: text, box: CGRect(x: 0, y: 0, width: 200, height: 28), order: 1, limit: 300) { range in
+            CGRect(x: 10 * text.distance(from: text.startIndex, to: range.lowerBound), y: 0,
+                width: 10 * text.distance(from: range.lowerBound, to: range.upperBound), height: 28)
+        }
+        let pieces = line.languages()
+        expectEqual(pieces.map(\.text), ["构建失败：", "npm ", "有 ", "2 errors", "。"], "Every language for itself")
+        expectEqual(pieces.map(\.box.minX), [0, 50, 90, 110, 190], "Each where it stands")
+        expect(pieces.allSatisfy { $0.order == 1 && $0.limit == 300 }, "And from the same request")
+        if pieces.count == 5, let errors = pieces[3].text.range(of: "errors") {
+            expectEqual(pieces[3].place(errors)?.minX, 130, "The words in a piece, too")
+        }
+        expectEqual(self.line("5 examples, 0 failures", x: 0, y: 0).languages().count, 1, "One language, one piece")
+    }
+
+    /// Scripts of teams that speak Chinese put the output of a tool behind their own words.
+    private static func mixedLines() {
+        for (result, wanted) in [
+            ("构建失败：npm failed with code 1", .debugging), ("部署失败：failed to push some refs", .debugging),
+            ("测试结果：24 passed, 0 failed", .success), ("所有测试通过（24 passed, 0 failed）", .success)
+        ] as [(String, PetScene)] {
+            let image = window(NSSize(width: 620, height: 270)) { height in
+                for (row, line) in ["me@mac pet % ./check.sh", "正在编译视图控制器，请稍候", result, "me@mac pet % "].enumerated() {
+                    draw(line, at: NSPoint(x: 8, y: height - 60 - CGFloat(row) * 18), .monospacedSystemFont(ofSize: 12, weight: .regular))
+                }
+            }
+            expectEqual(scene(of: "终端", "com.apple.Terminal", image, height: 270, .text), wanted, "“\(result)” in a terminal")
         }
     }
 

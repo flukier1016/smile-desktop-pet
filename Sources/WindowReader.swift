@@ -126,7 +126,8 @@ enum WindowReader {
             guard evidence == .text else { return readingOrder(lines) }
             // The Chinese model takes a slashed zero for a nine now and then, and the fast
             // mode a one for an I. The English model does neither. So it has the last word
-            // on the newest lines that count failures.
+            // on the newest lines that count failures, but not on the Chinese in them.
+            lines = lines.flatMap { AwarenessClassifier.countsFailures($0.text) ? $0.languages() : [$0] }
             let counts = lines.indices.filter { AwarenessClassifier.countsFailures(lines[$0].text) }
             for index in counts.sorted(by: { lines[$0].box.midY < lines[$1].box.midY }).prefix(4).sorted(by: >) {
                 let line = lines[index], again = try read(closerLook(at: line, in: size), order: line.order)
@@ -239,6 +240,28 @@ enum WindowReader {
                 .filter { $1.midX > start && $1.midX < limit }
             guard let first = words.first, let last = words.last else { return nil }
             return (text[first.0.lowerBound..<last.0.upperBound], first.1.union(last.1))
+        }
+
+        /// The Chinese in it, and what is written between, each for itself.
+        func languages() -> [Line] {
+            var parts: [Range<String.Index>] = []
+            for index in text.indices {
+                let next = text.index(after: index)
+                if let last = parts.last,
+                   text[index].isWhitespace || Self.standsAlone(text[index]) == Self.standsAlone(text[last.lowerBound]) {
+                    parts[parts.count - 1] = last.lowerBound..<next
+                } else {
+                    parts.append(index..<next)
+                }
+            }
+            guard parts.count > 1 else { return [self] }
+            return parts.map { part in
+                let words = String(text[part])
+                return Line(text: words, box: place(part) ?? estimate(part), order: order, limit: limit) { range in
+                    let start = text.index(part.lowerBound, offsetBy: words.distance(from: words.startIndex, to: range.lowerBound))
+                    return place(start..<text.index(start, offsetBy: words.distance(from: range.lowerBound, to: range.upperBound)))
+                }
+            }
         }
 
         /// Chinese has no spaces, so there every character is a word.
