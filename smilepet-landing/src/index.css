@@ -3051,12 +3051,40 @@ html[data-motion="paused"] .progress-track i {
   animation: none;
 }
 
-/* Browsers leave out backgrounds on paper, but the bar is nothing else. And the navigation
+/* Browsers print no backgrounds unless somebody asks for them. Chrome even paints them white,
+   also where they lie on top of something. So on paper, there is ink on white. The bar has no
+   other way to be seen, the cards need their white on top of the picture, and the navigation
    would be on top of every page. */
 @media print {
+  *,
+  *::before,
+  *::after {
+    color: var(--ink) !important;
+    background: none !important;
+    box-shadow: none !important;
+    transition: none !important;
+  }
+
   .progress-track,
-  .progress-track i {
+  .progress-track i,
+  .hero-stage .scene-chip,
+  .hero-stage .speech-bubble,
+  .hero-stage .mini-panel,
+  .floating-badge {
+    background: #fff !important;
     print-color-adjust: exact;
+  }
+
+  .progress-track {
+    background: var(--line) !important;
+  }
+
+  .progress-track i {
+    background: var(--ink) !important;
+  }
+
+  .huge-scene-number {
+    display: none;
   }
 
   .nav-shell {

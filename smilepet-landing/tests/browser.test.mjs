@@ -540,12 +540,27 @@ test('without JavaScript, the page shows everything and no button that does noth
   }
 })
 
-test('on paper, the bar is full and the navigation covers nothing', options, async (context) => {
+test('on paper, the text is dark, the bar is full, and the navigation covers nothing', options, async (context) => {
   const { call, run } = await open(context)
   await call('Emulation.setEmulatedMedia', { media: 'print' })
   assert.ok(await run(barWidth) > 100)
-  // Browsers leave out backgrounds on paper, and the bar is nothing else.
-  assert.deepEqual(await run(() => ['.progress-track', '.progress-track i'].map((part) => getComputedStyle(document.querySelector(part)).printColorAdjust)), ['exact', 'exact'])
+  // Browsers leave out backgrounds on paper, or paint them white. The bar is nothing else.
+  const { backgrounds, colors } = await run(() => {
+    const styles = [...document.querySelectorAll('html, body, body *')]
+      .flatMap((element) => [undefined, '::before', '::after'].map((part) => [element, getComputedStyle(element, part)]))
+    return {
+      backgrounds: styles.filter(([, style]) => style.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0|rgb\(255, 255, 255)\)$/.test(style.backgroundColor))
+        .map(([element]) => element.className || element.parentElement?.className || element.localName),
+      colors: [...new Set(styles.map(([, style]) => style.color))],
+    }
+  })
+  assert.deepEqual(backgrounds, ['progress-track', 'progress-track'])
+  assert.deepEqual(colors, ['rgb(33, 27, 24)'])
+  const printed = (parts) => parts.map((part) => getComputedStyle(document.querySelector(part)))
+    .map((style) => `${style.printColorAdjust} ${style.backgroundColor}`)
+  assert.deepEqual(await run(printed, ['.progress-track', '.progress-track i']), ['exact rgba(33, 27, 24, 0.14)', 'exact rgb(33, 27, 24)'])
+  const cards = await run(printed, ['.speech-bubble', '.scene-chip', '.scene-panel', '.privacy-panel', '.floating-badge'])
+  assert.deepEqual([...new Set(cards)], ['exact rgb(255, 255, 255)'], 'The cards lie on top of the picture')
   assert.deepEqual(await run(() => {
     const nav = document.querySelector('.nav-shell')
     const { left, right, bottom } = nav.getBoundingClientRect()
