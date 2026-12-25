@@ -242,16 +242,26 @@ enum WindowReader {
             return (text[first.0.lowerBound..<last.0.upperBound], first.1.union(last.1))
         }
 
-        /// The Chinese in it, and what is written between, each for itself.
+        /// The Chinese in it, and what is written between, each for itself. The Chinese model
+        /// writes Chinese signs in English text, too, so they only count next to a Chinese word.
         func languages() -> [Line] {
-            var parts: [Range<String.Index>] = []
+            func isWord(_ character: Character) -> Bool {
+                character.isLetter || !character.isWhitespace && !Self.standsAlone(character)
+            }
+            func isChinese(_ index: String.Index) -> Bool {
+                guard Self.standsAlone(text[index]), !text[index].isLetter else { return Self.standsAlone(text[index]) }
+                let neighbors = [text[..<index].last(where: isWord), text[index...].first(where: isWord)]
+                return neighbors.contains { $0.map(Self.standsAlone) ?? true }
+            }
+            guard text.contains(where: { Self.standsAlone($0) && $0.isLetter }) else { return [self] }
+            var parts: [Range<String.Index>] = [], wasChinese = false
             for index in text.indices {
-                let next = text.index(after: index)
-                if let last = parts.last,
-                   text[index].isWhitespace || Self.standsAlone(text[index]) == Self.standsAlone(text[last.lowerBound]) {
+                let next = text.index(after: index), isChinese = isChinese(index)
+                if let last = parts.last, text[index].isWhitespace || isChinese == wasChinese {
                     parts[parts.count - 1] = last.lowerBound..<next
                 } else {
                     parts.append(index..<next)
+                    wasChinese = isChinese
                 }
             }
             guard parts.count > 1 else { return [self] }

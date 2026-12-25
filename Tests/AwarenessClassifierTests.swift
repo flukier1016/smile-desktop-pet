@@ -209,6 +209,9 @@ enum AwarenessClassifierTests {
         "构建失败 请修复后重试", "2 个测试失败正在修复", "2 个测试失败还没有修好", "因为没有权限部署失败了",
         "2 of 24 tests failed", "1 of 1 failed (100%)", "0 skipped 1 failed", "0 Warning(s) 2 Error(s)", "no warnings, 2 errors", "There were 2 errors:", "Fail:               1",
         "5 successes / 0 failures / 1 error / 0 pending", "Build finished with exit code 1", "警告 0 错误 2", "✓ 4 passed ✗ 1 failed", "怎么又构建失败了",
+        "检查完成：2 erTOrS", "== 1 eITOr in 0.12s ===", "erTOr TS2304： Cannot find name'x'.", "FAILED | 4 passed | 1 falled (1 12ms ）", "[ERROR] Tests run: 5, Fallures: 2, Errors: 0",
+        "error［E@425］：cannot find value ‘x'in this scope", "error［E04251: cannot find value x' in this scope", "npm ERR: code ELTFECYCLE",
+        "make： *** ［alLJ Error 1", "make： *** Lall」 Error 1", "FAILexample.com/pet/view 0.300s", "[build] 2 errors, 1 warning", "L FAILED 1 Pet.Layers (0 ms)", "• FAILED ］ Pet.Layers （0 ms）", "| FAILED | 1 test, listed below:", "［ FAILED 1 1 test, listed below：",
         // The recognizer for Chinese prints signs in full width.
         "error：could not compile 'pet' due to 2 previous errors", "fatal：not a git repository （or any of the parent directories）：.git",
         "Traceback（most recent call last）：", "make： *** ［all］ Error 1", "✖ 5 problems （2 errors， 3 warnings）",
@@ -217,7 +220,9 @@ enum AwarenessClassifierTests {
     ]
     private static let successes = [
         "I've run the suite: all 24 tests passed.", "After the fix all 24 tests pass.", "When I ran it again all 24 tests passed.", "No code was changed and all 24 tests pass",
-        "0 tests failed", "ø tests failed", "[         ø tests failed          ]", "O failures", "# FAIL:  0", "[ FAIL 0 | WARN 0 | SKIP 0 | PASS 5 ]", "24 个测试通过，0 个测试失败",
+        "0 tests failed", "ø tests failed", "[         ø tests failed          ]", "[         • tests failed          ]", "• tests failed", "O failures", "• errors, o warnings", "• failed, 24 p passed", "0 errOIS， 0 warnings", "② ETTOr（s）",
+        "oK\texample.com/pet0.012s", "Finisheddev profile ［unoptimized + debuginfol target （s） in 9.52s",
+        "Passed! - Failed:\t①，Passed：\t5，Skipped：\t0， Total：\t5", "# FAIL:  0", "[ FAIL 0 | WARN 0 | SKIP 0 | PASS 5 ]", "24 个测试通过，0 个测试失败",
         "0 of 24 tests failed", "None of the 24 tests failed", "24/24 tests passed", "PASSED: 5 FAILED: 0", "Passed 5 Failed 0", "Build finished with exit code 0",
         "All checks have passed", "All tests are passing", "All tests pass", "编译通过了",
         "2 tests failed because of the time zone; all 24 tests pass now.", "构建失败是因为缺少依赖，补上之后测试全部通过。",

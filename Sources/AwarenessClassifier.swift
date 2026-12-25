@@ -317,23 +317,25 @@ enum AwarenessClassifier {
 
     /// Every result has one of these words. Few lines of a window do.
     private static let keyword = regex(
-        "fail|err|pass|exit code|fatal|fault|traceback|exception|panic|no module|\\bran |\\bok\\b|succe|buil[dt]|target\\(s\\)"
+        "fail|err|pass|exit code|fatal|fault|traceback|exception|panic|no module|\\bran |\\bok\\b|succe|buil[dt]|target ?\\("
             + "|失败|错|异常|通过|成功|完成", .caseInsensitive
     )
 
     /// What only a tool prints.
     private static let breakdown = regex([
-        ":[0-9]+: ?(?:fatal )?error:", "\\([0-9]+(?:,[0-9]+)?\\): (?:fatal )?error\\b", "\\berror\\[e[0-9]+\\]", "\\berror (?:ts|cs)[0-9]+:",
+        ":[0-9]+: ?(?:fatal )?error:", "\\([0-9]+(?:,[0-9]+)?\\): (?:fatal )?error\\b", "\\berror\\[e[0-9@]+\\]?:", "\\berror (?:ts|cs)[0-9]+:",
         "\\berror: ?(?:could not|cannot|failed|no such|unable|aborting|fatalerror)\\b", "\(start)error: ?.*\\b(?:failed|exited)\\b",
         "\\berror during build\\b", "\\b(?:command failed|process (?:completed|finished)) with exit code \(some)",
         "\\bfatal: ?(?! ?(?:true|false|nil|null|bool(?:ean)?)\\b)", "\\bfatal error:", "\\bsegmentation fault\\b",
         "\\btraceback ?[(il|]? ?most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: runtime error\\b",
         "\\b(?:uncaught|unhandled) \\w*(?:exception|error)\\b", "\\bno module named\\b", "\\bcompilation failure\\b",
-        "\\bnpm err(?:!|or (?:code|errno|path|command)\\b)", "\\] ?(?:error|错误) \(some)",
+        "\\bnpm err(?:[!:]|or (?:code|errno|path|command)\\b)", "\\] ?(?:error|错误) \(some)", "\\*\\*\\* [^\\t]{0,80}\\b(?:error|错误) \(some)",
         ":[0-9]+: ?(?:致命)?错误:", "致命错误:", "(?:未捕获|未处理|未经处理)的?异常:",
         // Not every FAILED: source code has them, too.
-        "(?-i:\\bBUILD FAILURE\\b|\\b(?:BUILD|TESTS?) FAILED\\b|\\*\\* [A-Z ]+ FAILED|--- FAIL:|\\bERROR in \\S|\(start)FAIL\\b(?!['\",]| =|:?\\s*\(none))"
-            + "|\(start)FAILED(?: ?\\(|:? +\\S*[/.:]\\S|\(end))|\\[ *FAILED *\\]|(?:\\.\\.\\.|…|result:) ?FAILED\\b"
+        "(?-i:\\bBUILD FAILURE\\b|\\b(?:BUILD|TESTS?) FAILED\\b|\\*\\* [A-Z ]+ FAILED|--- FAIL:|\\bERROR in \\S|\(start)FAIL(?:\\b(?!['\",]| =|:?\\s*\(none))|[a-z])"
+            + "|\(start)FAILED(?: ?\\(|:? +\\S*[/.:]\\S|\(end))"
+            // With so much room around them, brackets are read as other signs.
+            + "|\\[ *FAILED *\\]|\(start)(?:[LIl1] )?FAILED ?[\\]|)LIl1](?:\\s|$)|(?:\\.\\.\\.|…|result:) ?FAILED\\b"
             + "|> .+ FAILED\(end)|\\bFAILED in [0-9])"
     ].joined(separator: "|"), .caseInsensitive)
 
@@ -348,7 +350,7 @@ enum AwarenessClassifier {
     /// What people say as well, so the words around it count.
     private static let failure = regex([
         "\(some) ?\(tests)(?:fail|failed|failures?|failing)\\b\(ofItsOwn)(?! (?:login|attempt))", "(?<![\\w-])fail:? +\(some)\(end)",
-        "(?:\(start)|(?<=[(:/] {0,4}|\\b\(neighbors),? {1,12}))\(some) error(?:s?\\b|\\(s\\))",
+        "(?:\(start)|(?<=[(:/\\]] {0,4}|\\b\(neighbors),? {1,12}))\(some) errors?(?:\\(s\\))?(?!\\w)",
         "(?<![\\w-])(?:failed|failures|errors)(?::\\s*\(some)| \(some)\(stop))",
         "\\b(?:build|compilation|tests?|deployment) failed\\b(?! out of)", "\\bfailed to compile\\b", "报错(?:了|: ?\\S)",
         "\\bbuild (?:completed|finished) (?:with (?:(?:\(some) )?(?:errors?|failures?)\\b|exit code \(some))|unsuccessfully\\b)",
@@ -365,12 +367,12 @@ enum AwarenessClassifier {
         "(?:\(none)|\\bnone)\(outOf)[0-9]+ \(tests)failed\\b", "\\bfail:? +\(none)(?=\\s*(?:$|[\\t|\\]]))",
         "\(none) ?\(tests)(?:fail|failed|failures?|failing|errors?)\\b",
         "\\b(?:failed|failures|errors)(?::\\s*\(none)| \(none)\(stop))",
-        "\\bran \(some) tests? in [0-9]", "\\bok ?\\(\(some) tests?,", "\(start)ok\\s+\\S+\\s+(?:[0-9.]+s\\b|\\(cached\\))",
+        "\\bran \(some) tests? in [0-9]", "\\bok ?\\(\(some) tests?,", "\(start)ok\\s+\\S+\\s*(?:[0-9.]+s\\b|\\(cached\\))",
         "失败(?:数|用例|测试)?:?\\s*\(none)", "\(none) ?(?:个|项|条)?(?:测试|用例|检查)?失败", "\(none) ?个错误",
         "\\bbuild (?:succeeded|finished (?:successfully|with exit code \(none))|success(?:ful)?(?= in [0-9]|\\s*(?:[.!,:(\\t]|$)))",
         "\\bbuild completed?(?= successfully\\b| in [0-9]| with (?:[0-9]+ )?warnings?\\b|\\s*(?:[.!,:(\\t]|$))", "\\bbuilt in [0-9.]+ ?m?s\\b",
         "\\btests? succeeded\\b", "\\btest run successful\\b", "\\*\\* [a-z ]+ succeeded", "\\[ *PASSED *\\] ?\(some) tests?\\b",
-        "\\bfinished\\b.{0,60} target\\(s\\) in [0-9]",
+        "\\bfinished.{0,60}target ?\\( ?s\\) in [0-9]",
         "\\b(?:successfully built|compiled successfully)\\b", "\\b(?:tests?|checks) passed\\b(?!:?\\s*\(none))",
         "\\ball (?:[0-9]+ )?(?:tests|checks|specs) (?:have |are )?pass(?:ed|ing)?\\b",
         "(?:编译|构建|部署|打包)(?:成功|完成(?!度|时间))(?!,? ?(?:但|不过))",
@@ -437,7 +439,7 @@ enum AwarenessClassifier {
     /// runners print "1 failed, 5 passed".
     private static func latestResult(in text: String) -> PetScene? {
         var passed: String?
-        for line in halfWidth(text).split(whereSeparator: \.isNewline).reversed() {
+        for line in corrected(text).split(whereSeparator: \.isNewline).reversed() {
             var line = String(line)
             if passed != nil, matches(line, prompt) { break }
             // Between its two counts, Playwright lists the names of the tests.
@@ -466,27 +468,37 @@ enum AwarenessClassifier {
     /// What is above belongs to another command.
     private static let prompt = regex("(?<![0-9])[%$❯➜](?:\\s|$)")
 
-    /// The recognizer for Chinese gives English text full-width signs, too.
-    private static func halfWidth(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.map { sign in
+    /// The recognizer for Chinese gives English text full-width signs, too, and reads "erTOrS"
+    /// and "falled" in small letters.
+    private static func corrected(_ text: String) -> String {
+        let halfWidth = String(String.UnicodeScalarView(text.unicodeScalars.map { sign in
             (0xFF01...0xFF5E).contains(sign.value) ? Unicode.Scalar(sign.value - 0xFEE0)! : sign
         }))
+        return misreadWords.reduce(halfWidth) { text, misread in
+            misread.word.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: misread.meaning)
+        }
     }
+    private static let misreadWords = [
+        (word: regex("\\b(?!error)e[ritl]{2}[o0][ril](?=s?\\b)", .caseInsensitive), meaning: "error"),
+        (word: regex("\\b(?!fail)fa[il1]{2}(?=(?:ed|ures?)\\b)", .caseInsensitive), meaning: "fail")
+    ]
 
     /// Vision takes a slashed zero for one of these signs as well, or for two in a row. They
     /// only mean zero next to a tool's words: at the start of a sentence, "•" begins a list.
     private static let misreadZero: NSRegularExpression = {
-        let sign = "[obdpqe@ø•②]", count = "(?-i:(?:tests? |checks? )?(?:fail(?:ed|ures?|ing)?|errors?)\\b)"
+        let sign = "[obdpqe@ø•①②]", count = "(?-i:(?:tests? |checks? )?(?:fail(?:ed|ures?|ing)?|errors?(?:\\(s\\))?)(?!\\w))"
+        let first = "(?<=^[^\\w\\t]{0,20}|\\t[^\\w\\t]{0,20})"
         return regex([
             "(?<=[,;(|] {0,8}|\\bwith )\(sign)(?: [)|il])?(?= \(count))", "(?<![0-9.])0 [)|il](?= \(count))",
-            "(?<=\\bfail {1,4}|\\b(?:failed|failures|errors)(?:: {0,8}| ))\(sign)(?=\\s*(?:$|[\\t,;|]))",
-            "(?<=^[^\\w\\t]{0,20}|\\t[^\\w\\t]{0,20})(?:\(sign)(?= (?-i:failures?|errors?), [0-9])|[o@ø②](?= \(count)\\s*(?:$|[\\t,;)\\]])))"
+            "(?<=\\bfail {1,4}|\\b(?:failed|failures|errors)(?::[ \\t]{0,8}| ))\(sign)(?=\\s*(?:$|[\\t,;|]))",
+            "\(first)\(sign)(?= \(count), (?:[0-9]|\(sign) ))", "\(first)[o@ø②](?= \(count)\\s*(?:$|[\\t,;)\\]]))",
+            "(?<=\\[ {0,20}|^)•(?= (?-i:tests failed)\\s*(?:$|\\]))"
         ].joined(separator: "|"), .caseInsensitive)
     }()
 
     /// Whether a line of a window is worth a second look, because its numbers matter. Behind
     /// a Chinese comma, a slashed zero may become the first letter of the next word.
-    static func countsFailures(_ line: String) -> Bool { matches(line, counts) }
+    static func countsFailures(_ line: String) -> Bool { matches(corrected(line), counts) }
     private static let counts = regex("\\b[oq]?(?:fail|failed|failures?|failing|errors)\\b", .caseInsensitive)
 
     private static func matches(_ line: String, _ pattern: NSRegularExpression) -> Bool {

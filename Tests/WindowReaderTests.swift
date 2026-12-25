@@ -14,6 +14,7 @@ enum WindowReaderTests {
         slashedZeros()
         languages()
         mixedLines()
+        englishLines()
         addressBar()
     }
 
@@ -220,7 +221,15 @@ enum WindowReaderTests {
         if pieces.count == 5, let errors = pieces[3].text.range(of: "errors") {
             expectEqual(pieces[3].place(errors)?.minX, 130, "The words in a piece, too")
         }
-        expectEqual(self.line("5 examples, 0 failures", x: 0, y: 0).languages().count, 1, "One language, one piece")
+        for text in ["5 examples, 0 failures", "［ERROR］ Tests run： 5， Failures： 0", "✖ 5 problems （2 errors， 3 warnings）", "测试全部通过。", "。，"] {
+            expectEqual(self.line(text, x: 0, y: 0).languages().map(\.text), [text], "One language, one piece")
+        }
+        for (text, pieces) in [
+            ("结果：24 passed， 0 failed", ["结果：", "24 passed， 0 failed"]), ("通过（24 passed， 0 failed）", ["通过（", "24 passed， 0 failed", "）"]),
+            ("（24 passed）通过", ["（", "24 passed", "）通过"]), ("0 failed，全部通过", ["0 failed", "，全部通过"])
+        ] {
+            expectEqual(self.line(text, x: 0, y: 0).languages().map(\.text), pieces, "Signs belong to the words around them")
+        }
         expectEqual(
             WindowReader.readingOrder(self.line("还有 2 个测试失败， see errors above", x: 0, y: 0).languages()),
             "还有 2 个测试失败， see errors above", "Side by side, the pieces are the line again"
@@ -243,6 +252,25 @@ enum WindowReaderTests {
                 }
             }
             expectEqual(scene(of: "终端", "com.apple.Terminal", image, height: 270, .text), wanted, "“\(result)” in a terminal")
+        }
+    }
+
+    /// The model for Chinese prints English signs in full width, and mistakes some letters.
+    /// In each of these windows, a failure was nothing or even a success.
+    private static func englishLines() {
+        for (result, isMenlo, points) in [
+            ("5 scenarios (1 failed, 4 passed)", false, 11), ("[ERROR] Tests run: 5, Failures: 0, Errors: 1, Skipped: 0", false, 11),
+            ("=== 3 passed, 2 errors in 0.50s ===", false, 12), ("[  FAILED  ] Pet.Layers (0 ms)", true, 12),
+            ("构建完成：2 errors", false, 11)
+        ] as [(String, Bool, CGFloat)] {
+            let lines = ["me@mac pet % ./check.sh", result, "me@mac pet % "]
+            let font = isMenlo ? NSFont(name: "Menlo", size: points)! : .monospacedSystemFont(ofSize: points, weight: .regular)
+            let image = window(NSSize(width: 900, height: 270)) { _ in
+                for (row, line) in lines.enumerated() {
+                    draw(line, at: NSPoint(x: 8, y: 60 + CGFloat(lines.count - row) * points * 1.5), font)
+                }
+            }
+            expectEqual(scene(of: "终端", "com.apple.Terminal", image, height: 270, .text), .debugging, "“\(result)” in a terminal")
         }
     }
 
