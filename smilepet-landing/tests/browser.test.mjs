@@ -172,6 +172,12 @@ const shownScene = () => {
   }
 }
 const startClock = () => { window.clockRuns = true }
+/** After four changes, the same scene is back. So the changes have to be counted. */
+const countChanges = () => {
+  window.changes = 0
+  new MutationObserver(() => { window.changes += 1 }).observe(document.querySelector('.scene-tabs'), { attributes: true, subtree: true })
+}
+const changes = () => window.changes
 const moving = () => document.getAnimations().filter((animation) => animation.playState === 'running')
   .map((animation) => animation.effect.target.className || animation.effect.target.localName)
 const click = (selector) => document.querySelector(selector).click()
@@ -207,10 +213,10 @@ test('the scenes take turns until somebody chooses one', options, async (context
     await run(startClock)
     await until(async () => (await run(shownScene)).tab[0] !== 0, 'the next scene')
     await run(choose, '.scene-tabs button:nth-child(3)')
-    const chosen = await run(shownScene)
+    if (choose === click) assert.deepEqual((await run(shownScene)).tab, [2])
+    await run(countChanges)
     await delay(700)
-    assert.deepEqual(await run(shownScene), chosen, 'A chosen scene must stay')
-    if (choose === click) assert.deepEqual(chosen.tab, [2])
+    assert.equal(await run(changes), 0, 'A chosen scene must stay')
   }
 })
 
@@ -242,7 +248,7 @@ test('everything that moves can be paused', options, async (context) => {
   assert.equal(await nameOfButton(), 'PAUSED 暂停动画')
   assert.deepEqual(await run(() => [document.querySelector('.motion-toggle').ariaPressed, document.querySelector('.motion-toggle').title]), ['true', '继续播放动画'])
   assert.equal(await tilt(call, run), '0deg', 'The picture must not follow the mouse during a pause')
-  const scene = await run(shownScene)
+  await run(countChanges)
   await run(show, '.progress-track')
   await run(frame)
   assert.ok(await run(barWidth) > 100, 'The bar stands for four out of four, so it must not stay empty')
@@ -250,7 +256,7 @@ test('everything that moves can be paused', options, async (context) => {
   await until(() => run(() => document.querySelector('.sprite-sheet')?.complete), 'the frames of the Codex pet')
   await delay(700)
   assert.deepEqual(await run(moving), [], 'Scrolling must not start anything')
-  assert.deepEqual(await run(shownScene), scene, 'The scenes must pause as well')
+  assert.equal(await run(changes), 0, 'The scenes must pause as well')
   await run(click, '.motion-toggle')
   await until(async () => (await run(moving)).length > 0, 'the animations to go on')
 })
@@ -266,9 +272,9 @@ test('nothing moves where nobody looks', options, async (context) => {
     await run(show, place)
     await until(async () => (await run(farAway)).length === 0 && (await run(moving)).length > 0, `only what is near ${place} to move`)
     if (place !== '.final-copy') continue
-    const scene = await run(shownScene)
+    await run(countChanges)
     await delay(500)
-    assert.deepEqual(await run(shownScene), scene, 'The scenes wait until they are visible')
+    assert.equal(await run(changes), 0, 'The scenes wait until they are visible')
   }
   // On phones, the decoration stands still everywhere.
   await resize(390)
@@ -288,13 +294,13 @@ test('whoever prefers reduced motion gets none', options, async (context) => {
   const { call, run } = await open(context, { reducedMotion: true })
   await run(startClock)
   assert.ok(['', '0deg'].includes(await tilt(call, run)), 'The picture must not follow the mouse')
-  const scene = await run(shownScene)
+  await run(countChanges)
   for (const place of ['.hero-copy', '.scene-console', '.progress-track', '.sprite-pet', '.final-copy']) {
     await run(show, place)
     await delay(150)
     assert.deepEqual(await run(moving), [], `Nothing may move at ${place}`)
   }
-  assert.deepEqual(await run(shownScene), scene, 'The scenes must not take turns')
+  assert.equal(await run(changes), 0, 'The scenes must not take turns')
   assert.ok(await run(barWidth) > 100, 'The bar must be full')
   assert.deepEqual(await run(() => [...document.querySelectorAll('*')].filter((element) => {
     const { transitionDuration, scrollBehavior } = getComputedStyle(element)
@@ -309,6 +315,8 @@ test('whoever prefers reduced motion gets none', options, async (context) => {
 
 test('the Codex pet shows whole frames, all 88 of them', options, async (context) => {
   const { run } = await open(context)
+  await until(() => run(() => [...document.querySelectorAll('[data-motion-region]')].every((region) => region.dataset.active)), 'the first look around')
+  assert.ok(await run(() => !document.querySelector('.sprite-sheet')), 'Half a megabyte has to wait until somebody comes near')
   await run(show, '.sprite-pet')
   await until(() => run(() => document.querySelector('.sprite-sheet')?.getAnimations().length === 1), 'the Codex pet')
   const { window: size, places } = await run(() => {
