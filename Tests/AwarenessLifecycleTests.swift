@@ -475,6 +475,21 @@ enum AwarenessLifecycleTests {
         desk.application = zoom
         desk.engine.refreshNow()
         expect(desk.engine.isInCall, "The next call")
+        // A call in a browser is only known from its address, which nobody reads then.
+        let meet = Desk(safari, ocr: true)
+        meet.screen = WindowReading(title: "Meet", text: "meet.google.com/abc-defg-hij")
+        meet.wait(8)
+        expect(meet.engine.isInCall, "A call in a browser")
+        for (application, minutes) in [(safari, 60), (keynote, 1), (safari, 31)] as [(ForegroundApp, Int)] {
+            meet.application = application
+            for _ in 0..<(4 * minutes) {
+                meet.idle += 15
+                meet.time += 15
+                meet.engine.refreshNow()
+            }
+        }
+        expect(meet.engine.isInCall, "Another app came to the front for a minute, while nobody was there")
+        meet.engine.stop()
         desk.engine.setEnabled(false)
         expect(!desk.engine.isInCall, "Without awareness, the pet knows of no call")
         desk.engine.stop()

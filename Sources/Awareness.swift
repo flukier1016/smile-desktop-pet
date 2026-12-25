@@ -326,6 +326,7 @@ final class AwarenessEngine {
     private var lastScene: PetScene = .companion
     private var lastSceneChange = Date.distantPast
     private var callIsInFront = false
+    private var callApplication: String?
     private var lastCallDate: Date?
     private var manualScene: PetScene?
     private var pausedUntil: Date?
@@ -579,7 +580,11 @@ final class AwarenessEngine {
         // Only now, so that the start of a call is still greeted. Whoever just listens for a
         // long time counts as away, but has not left the call until another app is in front.
         if scene != .away { callIsInFront = scene == .meeting }
-        if scene == .away, appChanged { callIsInFront = classify(idle: 0) == .meeting }
+        if scene == .meeting { callApplication = snapshot.bundleIdentifier }
+        if scene == .away, appChanged {
+            // Nobody reads the address of a call in a browser now, so its app has to do.
+            callIsInFront = classify(idle: 0) == .meeting || isInCall && snapshot.bundleIdentifier == callApplication
+        }
         if callIsInFront { lastCallDate = date }
         return scene
     }
