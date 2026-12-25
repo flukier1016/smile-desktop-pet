@@ -35,7 +35,7 @@
 - **不打扰**：迷你／标准／大只三档，支持 Option 滚轮微调、鼠标穿透和安静模式。
 - **够放心**：无账号、无广告、无遥测、无网络请求，不保存截图或 OCR 文字。
 - **双架构**：一个安装包同时支持 Apple Silicon 与 Intel Mac。
-- **可访问**：支持键盘焦点、VoiceOver 语义和系统“减少动态效果”。
+- **可访问**：支持键盘焦点、VoiceOver 语义和系统“减弱动态效果”。
 
 <p align="center">
   <img src="docs/media/control-center.png" width="680" alt="肉鱼桌宠原生控制中心">

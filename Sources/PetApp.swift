@@ -862,7 +862,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let alert = NSAlert()
         alert.messageText = "需要屏幕录制权限"
         alert.informativeText = """
-        本地 OCR 需要 macOS 的“屏幕与系统音频录制”权限。识别只在本机完成，不保存或上传画面。
+        本地 OCR 需要 macOS 的“录屏与系统录音”权限。识别只在本机完成，不保存或上传画面。
 
         授权后若没有立即生效，请退出并重新打开肉鱼桌宠，OCR 会自动开始。
         """
