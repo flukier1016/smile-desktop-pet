@@ -88,44 +88,16 @@ enum WindowReader {
 
     // MARK: - Text
 
-    /// Vision's fast mode takes a tenth of a second for a whole window, but knows no
-    /// Chinese and reads "/" as "l". The accurate mode knows both, only finds small text
-    /// in small pictures, and would take over a second. So it gets the address bar or
-    /// the lowest lines, where new results appear, and the fast mode gets the rest.
     static func text(in image: CGImage, pixelsPerPoint: CGFloat, for evidence: WindowEvidence) -> String {
-        let height = CGFloat(image.height) / pixelsPerPoint
-        var requests: [VNRecognizeTextRequest] = []
-        /// Points from the bottom of the window.
-        func add(_ level: VNRequestTextRecognitionLevel, from lower: CGFloat, to upper: CGFloat, columns: [ClosedRange<CGFloat>]) {
-            let (bottom, top) = (max(0, lower / height), min(1, upper / height))
-            guard top > bottom else { return }
-            for column in columns {
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = level
-                request.recognitionLanguages = level == .fast ? ["en-US"] : ["zh-Hans", "en-US"]
-                request.usesLanguageCorrection = false
-                request.minimumTextHeight = 0
-                request.regionOfInterest = CGRect(
-                    x: column.lowerBound, y: bottom,
-                    width: column.upperBound - column.lowerBound, height: top - bottom
-                )
-                requests.append(request)
-            }
-        }
-        switch evidence {
-        case .title:
-            return ""
-        case .addressBar:
-            add(.accurate, from: height - 100, to: height, columns: columns(width: CGFloat(image.width)))
-        case .text:
-            add(.accurate, from: 0, to: 300, columns: columns(width: CGFloat(image.width)))
-            add(.fast, from: 280, to: height, columns: [0...1])
-        }
-        try? VNImageRequestHandler(cgImage: image).perform(requests)
+        let parts = requests(for: evidence, width: CGFloat(image.width), height: CGFloat(image.height) / pixelsPerPoint)
+        let handler = VNImageRequestHandler(cgImage: image)
+        // One at a time: more than two at once can block each other for good. And a part
+        // that failed may hold the newest result, so the rest must not pass for it.
+        do { for part in parts { try handler.perform([part]) } } catch { return "" }
 
-        return readingOrder(requests.flatMap { request -> [(text: String, box: CGRect)] in
-            let region = request.regionOfInterest
-            return (request.results ?? []).compactMap { observation in
+        return readingOrder(parts.flatMap { part -> [(text: String, box: CGRect)] in
+            let region = part.regionOfInterest
+            return (part.results ?? []).compactMap { observation in
                 guard let text = observation.topCandidates(1).first?.string else { return nil }
                 let box = observation.boundingBox
                 return (text, CGRect(
@@ -134,6 +106,45 @@ enum WindowReader {
                 ))
             }
         })
+    }
+
+    /// Vision's fast mode takes a tenth of a second for a whole window, but knows no
+    /// Chinese and reads "/" as "l". The accurate mode knows both, only finds small text
+    /// in small pictures, and would take over a second. So it gets the address bar or
+    /// the lowest lines, where new results appear, and the fast mode gets the rest.
+    /// - Parameters: the width in pixels, the height in points.
+    static func requests(for evidence: WindowEvidence, width: CGFloat, height: CGFloat) -> [VNRecognizeTextRequest] {
+        switch evidence {
+        case .title:
+            return []
+        case .addressBar:
+            return columns(width: width).map { request(.accurate, $0, from: height - 100, to: height, of: height) }
+        case .text:
+            return columns(width: width).map { request(.accurate, $0, from: 0, to: 300, of: height) }
+                + (height > 280 ? [request(.fast, 0...1, from: 280, to: height, of: height)] : [])
+        }
+    }
+
+    /// One column of the window, between two heights in points from its bottom.
+    private static func request(
+        _ level: VNRequestTextRecognitionLevel, _ column: ClosedRange<CGFloat>,
+        from lower: CGFloat, to upper: CGFloat, of height: CGFloat
+    ) -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        // On macOS 27 the accurate mode of revision 3 stalls for half a minute and then finds
+        // nothing until the app restarts. Revision 2 works there and knows both languages.
+        if level == .accurate, VNRecognizeTextRequest.supportedRevisions.contains(VNRecognizeTextRequestRevision2) {
+            request.revision = VNRecognizeTextRequestRevision2
+        }
+        request.recognitionLevel = level
+        request.recognitionLanguages = level == .fast ? ["en-US"] : ["zh-Hans", "en-US"]
+        request.usesLanguageCorrection = false
+        request.minimumTextHeight = 0
+        let (bottom, top) = (max(0, lower / height), min(1, upper / height))
+        request.regionOfInterest = CGRect(
+            x: column.lowerBound, y: bottom, width: column.upperBound - column.lowerBound, height: top - bottom
+        )
+        return request
     }
 
     /// Overlapping columns narrow enough for the accurate mode, as parts of the width.

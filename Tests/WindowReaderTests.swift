@@ -1,4 +1,5 @@
 import AppKit
+import Vision
 
 /// Reads drawn windows with the real recognizer. Nothing on the person's screen is
 /// captured, so what stays untested is the capture itself.
@@ -6,6 +7,7 @@ enum WindowReaderTests {
     static func run() {
         rows()
         columns()
+        parts()
         newestResultWins()
         addressBar()
     }
@@ -31,6 +33,31 @@ enum WindowReaderTests {
                 expect((left.upperBound - right.lowerBound) * width >= 399, "\(width): no word may be cut in both columns")
             }
         }
+    }
+
+    private static func parts() {
+        for height in [CGFloat(120), 280, 281, 300, 900] {
+            for evidence in [WindowEvidence.addressBar, .text] {
+                let parts = WindowReader.requests(for: evidence, width: 3024, height: height)
+                let name = "\(evidence) of a window \(Int(height)) points high"
+                expect(!parts.isEmpty, "\(name) must be read")
+                for part in parts {
+                    let region = part.regionOfInterest
+                    expect(!region.isEmpty && CGRect(x: 0, y: 0, width: 1, height: 1).insetBy(dx: -0.0001, dy: -0.0001).contains(region),
+                        "\(name): \(region) must lie in the window")
+                    guard part.recognitionLevel == .accurate else { continue }
+                    expectEqual(part.revision, VNRecognizeTextRequestRevision2, "\(name): revision 3 finds nothing on macOS 27")
+                    let known = (try? part.supportedRecognitionLanguages()) ?? []
+                    expect(part.recognitionLanguages.allSatisfy(known.contains), "\(name): \(part.recognitionLanguages) must be known")
+                }
+                let edges = parts.map(\.regionOfInterest).sorted { $0.minY < $1.minY }
+                expect(abs(edges.last!.maxY - 1) < 0.0001, "\(name): up to the top")
+                guard evidence == .text else { continue }
+                expectEqual(edges.first!.minY, 0, "\(name): down to the newest line")
+                expect(zip(edges, edges.dropFirst()).allSatisfy { $0.maxY >= $1.minY }, "\(name): without a gap")
+            }
+        }
+        expect(WindowReader.requests(for: .title, width: 3024, height: 900).isEmpty, "A title needs no recognition")
     }
 
     private static func newestResultWins() {
