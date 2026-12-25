@@ -588,8 +588,15 @@ main {
   inset: -5px;
   border: 5px solid transparent;
   border-top-color: var(--scene-color);
-  border-right-color: color-mix(in srgb, var(--scene-color) 40%, transparent);
   border-radius: 50%;
+}
+
+/* Without the variable in it, older browsers would skip only this line. With it, they draw
+   the border in the color of the text. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  .stage-reticle span {
+    border-right-color: color-mix(in srgb, var(--scene-color) 40%, transparent);
+  }
 }
 
 .scene-chip {
