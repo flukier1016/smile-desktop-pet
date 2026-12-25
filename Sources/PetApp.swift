@@ -132,7 +132,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private(set) var petView: PetView!
     private(set) var statusMenu = NSMenu()
     private var statusItem: NSStatusItem?
-    private var idleTimer: Timer?
+    private(set) var idleTimer: Timer?
     private var hideWork: DispatchWorkItem?
     private var quietWork: DispatchWorkItem?
     private var quietUntil: Date?
@@ -469,7 +469,6 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             )
             item.target = self
             item.representedObject = scene.rawValue
-            item.state = awarenessEngine.selectedManualScene == scene ? .on : .off
             groupMenu.addItem(item)
         }
         groupItem.submenu = groupMenu
@@ -624,6 +623,10 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             return awarenessEngine.isEnabled && !isAwarenessOverridden
         case #selector(toggleAwarenessPause):
             return awarenessEngine.isEnabled || isAwarenessOverridden
+        case #selector(previewScene(_:)):
+            let scene = awarenessEngine.selectedManualScene?.rawValue
+            menuItem.state = scene != nil && menuItem.representedObject as? String == scene ? .on : .off
+            return true
         default:
             return true
         }
@@ -651,12 +654,13 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             updateMenuStates()
             return
         }
+        // Ends a preview as well. The engine starts from here and reports only changes.
+        lastAwarenessSnapshot = nil
+        setScene(.companion)
         awarenessEngine.setEnabled(enabled)
         if enabled {
             petView.showMessage("自动感知启动，我会看场景变状态～", duration: 4)
         } else {
-            lastAwarenessSnapshot = nil
-            setScene(.companion)
             petView.showMessage("自动感知已关闭，我只负责陪你。", duration: 4)
         }
         updateMenuStates()
@@ -743,7 +747,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         )
     }
 
-    private func makeControlCenterState() -> ControlCenterState {
+    func makeControlCenterState() -> ControlCenterState {
         let snapshot = lastAwarenessSnapshot
         let isPreview = awarenessEngine.selectedManualScene != nil
         let foregroundApp = isPreview ? "手动预览"
@@ -1143,19 +1147,12 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     private func restorePosition() {
         guard let screen = NSScreen.main else { return }
-        let visible = screen.visibleFrame
-        let hasSavedPosition = defaults.object(forKey: "petX") != nil
-        let origin: NSPoint
-
-        if hasSavedPosition {
-            origin = NSPoint(
-                x: defaults.double(forKey: "petX"),
-                y: defaults.double(forKey: "petY")
-            )
-        } else {
-            origin = PetPlacement.corner(for: panel.frame.size, in: visible)
-        }
-        panel.setFrameOrigin(origin)
+        let saved = NSPoint(x: defaults.double(forKey: "petX"), y: defaults.double(forKey: "petY"))
+        // AppKit raises an exception for NaN and for places far beyond any screen.
+        let isUsable = defaults.object(forKey: "petX") != nil && abs(saved.x) < 100_000 && abs(saved.y) < 100_000
+        panel.setFrameOrigin(
+            isUsable ? saved : PetPlacement.corner(for: panel.frame.size, in: screen.visibleFrame)
+        )
         constrainToVisibleScreen()
     }
 

@@ -327,7 +327,6 @@ final class AwarenessEngine {
     private var lastSceneChange = Date.distantPast
     private var manualScene: PetScene?
     private var pausedUntil: Date?
-    private(set) var hasScreenCapturePermission = false
 
     var onSceneChange: ((PetScene) -> Void)?
     var onSnapshot: ((AwarenessSnapshot) -> Void)?
@@ -371,6 +370,8 @@ final class AwarenessEngine {
         let saved = defaults.double(forKey: "ocrInterval")
         return saved.isFinite && saved >= 5 ? min(saved, 300) : 15
     }
+    /// Asked anew each time, because it can change while nothing is being read.
+    var hasScreenCapturePermission: Bool { isOCREnabled && permissionCheck() }
     var isPaused: Bool { pausedUntil.map { $0 > now() } ?? false }
     var selectedManualScene: PetScene? { manualScene }
 
@@ -423,7 +424,6 @@ final class AwarenessEngine {
     func setOCREnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "screenOCREnabled")
         forgetReading()
-        if !enabled { hasScreenCapturePermission = false }
         refreshNow()
     }
 
@@ -459,10 +459,7 @@ final class AwarenessEngine {
         onSceneChange?(scene)
     }
 
-    func requestScreenCapturePermission() -> Bool {
-        hasScreenCapturePermission = permissionCheck() || permissionRequest()
-        return hasScreenCapturePermission
-    }
+    func requestScreenCapturePermission() -> Bool { permissionCheck() || permissionRequest() }
 
     /// "立即识别一次" also reads the window again, however recent the last reading is.
     func readNow() {
@@ -512,15 +509,13 @@ final class AwarenessEngine {
             lastApplication = application
             forgetReading()
         }
-        if isOCREnabled {
-            hasScreenCapturePermission = permissionCheck()
-            if !hasScreenCapturePermission { forgetReading() }
-        }
+        let mayRead = hasScreenCapturePermission
+        if !mayRead { forgetReading() }
 
         // The app alone gives an answer. A slow reading never holds it up.
         let scene = deliverScene(for: application, evidence: reading.isEmpty ? nil : profile.evidence, idle: idle)
         if scene == .away { forgetReading() }
-        guard isOCREnabled, hasScreenCapturePermission, idle < AwarenessClassifier.idleLimit,
+        guard mayRead, idle < AwarenessClassifier.idleLimit,
               let application, let evidence = profile.evidence else { return nil }
 
         // An old or busy Mac looks less often instead of working harder.
@@ -538,8 +533,8 @@ final class AwarenessEngine {
 
     private func finish(_ request: OCRScanState.Request, with result: WindowReading, from application: ForegroundApp) {
         lastReadingTook = max(0, min(30, now().timeIntervalSince(request.startedAt)))
-        if scanState.complete(request), isRunning, isEnabled, isOCREnabled, !isSuspended, !isPaused,
-           manualScene == nil, externalFrontmostApplication() == application, permissionCheck() {
+        if scanState.complete(request), isRunning, isEnabled, !isSuspended, !isPaused,
+           manualScene == nil, externalFrontmostApplication() == application, hasScreenCapturePermission {
             reading = result
         }
         refreshNow()

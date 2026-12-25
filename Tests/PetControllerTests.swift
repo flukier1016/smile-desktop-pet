@@ -131,6 +131,11 @@ enum PetControllerTests {
         placement()
         reactionsMoveThePet(sprite)
         partiesAreNotCutShort(sprite)
+        previewsNeverStick(sprite)
+        anyOrderOfClicksEndsWell(sprite)
+        settingsKnowThePermission(sprite)
+        smallTalkFollowsTheSwitches(sprite)
+        savedPlaceIsRestored(sprite)
         walkingMovesThePet(sprite)
     }
 
@@ -156,6 +161,140 @@ enum PetControllerTests {
             for care in cares where care.name != last.name { care.give(host.controller) }
             let turn = host.pose(0.2) { last.give(host.controller) }.turn
             expect(turn > 150, "Completing the day with “\(last.name)” must spin the pet, not only \(Int(turn))°")
+            host.controller.stop()
+        }
+    }
+
+    private static func previewsNeverStick(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.choose(Tag.awareness)
+        host.preview(.gaming)
+        let chosen = { PetScene.allCases.filter { scene in
+            let (menu, item) = host.item { $0.representedObject as? String == scene.rawValue }!
+            menu.update()
+            return item.state == .on
+        } }
+        expectEqual(chosen(), [.gaming], "The menu must check the scene in preview")
+        var state = host.controller.makeControlCenterState()
+        expectEqual("\(state.appName) · \(state.source)", "手动预览 · 不读取前台 App", "A preview has nothing to do with an app")
+        host.choose(Tag.awareness)
+        expectEqual(host.controller.currentScene, .companion, "Turning awareness on must end a preview, too")
+        expectEqual(chosen(), [], "Nothing is in preview any more")
+
+        host.choose(Tag.awareness)
+        host.preview(.gaming)
+        host.choose(Tag.pause)
+        state = host.controller.makeControlCenterState()
+        expectEqual(state.appName, "自动感知已关闭", "No app may be named while awareness is off")
+        host.controller.stop()
+    }
+
+    /// Clicks through the menu in any order. The scene must always be the one that the
+    /// switches ask for.
+    private static func anyOrderOfClicksEndsWell(_ sprite: NSImage) {
+        var seed: UInt64 = 42
+        func random(_ count: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % count
+        }
+        let apps: [(app: ForegroundApp?, scene: PetScene)] = [
+            (nil, .companion),
+            (ForegroundApp(name: "音乐", bundleIdentifier: "com.apple.Music", processIdentifier: 12), .music),
+            (ForegroundApp(name: "邮件", bundleIdentifier: "com.apple.mail", processIdentifier: 13), .email)
+        ]
+        let host = Host(sprite: sprite) { $0.permission = true }
+        let engine = host.controller.awarenessEngine!
+        var (current, history) = (0, [String]())
+        for _ in 0..<400 {
+            let before = host.controller.currentScene
+            switch random(9) {
+            case 0: history.append("awareness"); host.choose(Tag.awareness)
+            case 1: history.append("pause"); if host.isEnabled(Tag.pause) { host.choose(Tag.pause) }
+            case 2: history.append("ocr"); if host.isEnabled(Tag.ocr) { host.choose(Tag.ocr) }
+            case 3: history.append("quiet"); host.choose(Tag.quiet)
+            case 4: history.append("hide"); host.controller.hideForFiveMinutes()
+            case 5: history.append("back"); host.controller.bringBack()
+            case 6, 7:
+                let scene = [PetScene.gaming, .companion, .meeting][random(3)]
+                history.append("preview \(scene)")
+                host.preview(scene)
+            default:
+                current = random(apps.count)
+                history.append("app \(current)")
+                host.application = apps[current].app
+                host.time += [20, 1900][random(2)]
+                engine.refreshNow()
+            }
+            let wanted: PetScene
+            if let preview = engine.selectedManualScene {
+                wanted = preview
+            } else if !engine.isEnabled || (!host.visible && history.last == "awareness") {
+                wanted = .companion
+            } else {
+                wanted = engine.isPaused || !host.visible ? before : apps[current].scene
+            }
+            let scene = host.controller.currentScene
+            expectEqual(scene, wanted, "After \(history.suffix(6).joined(separator: ", "))")
+            expect(host.title(Tag.scene).hasSuffix(scene.title), "The menu must name the scene \(scene)")
+            if scene != wanted { break }
+        }
+        host.controller.stop()
+    }
+
+    private static func settingsKnowThePermission(_ sprite: NSImage) {
+        let host = Host(sprite: sprite) {
+            $0.defaults.set(true, forKey: "screenOCREnabled")
+            $0.defaults.set(false, forKey: "awarenessEnabled")
+            $0.permission = true
+        }
+        expect(host.controller.makeControlCenterState().hasScreenPermission, "A granted permission must not be asked for")
+        host.permission = false
+        expect(!host.controller.makeControlCenterState().hasScreenPermission, "A withdrawn permission must be noticed")
+        expectEqual(host.looks.window, 0, "Nothing may be read while awareness is off")
+        host.controller.stop()
+    }
+
+    private static func smallTalkFollowsTheSwitches(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        let view = host.controller.petView!
+        view.showMessages([])
+        host.controller.idleTimer?.fire()
+        expect(PetScene.companion.idlePhrases.contains(view.message ?? ""), "The pet must chat now and then")
+        host.choose(Tag.quiet)
+        expect(host.controller.idleTimer == nil, "Quiet mode must stop the chatter")
+        host.choose(Tag.quiet)
+        expect(host.controller.idleTimer != nil, "The chatter must come back after quiet mode")
+
+        host.choose(Tag.passThrough)
+        expect(host.controller.panel.ignoresMouseEvents && host.isOn(Tag.passThrough), "Clicks must pass through the pet")
+        view.showMessages([])
+        host.controller.idleMoment()
+        expectEqual(view.message, nil, "A pet that nobody can touch must not ask for attention")
+        host.choose(Tag.passThrough)
+        expect(!host.controller.panel.ignoresMouseEvents && !host.isOn(Tag.passThrough), "The pet must take clicks again")
+
+        host.controller.hideForFiveMinutes()
+        expect(host.controller.idleTimer == nil, "A hidden pet must not chat")
+        host.controller.bringBack()
+        expect(host.visible && host.controller.petView.isActive, "“叫她回来” must show the pet")
+        host.controller.stop()
+    }
+
+    private static func savedPlaceIsRestored(_ sprite: NSImage) {
+        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let place = NSPoint(x: visible.minX + 60, y: visible.minY + 80)
+        let corner = PetPlacement.corner(for: NSSize(width: 240, height: 323), in: visible)
+        for (x, y, expected) in [
+            (place.x, place.y, place),
+            // Preferences can be damaged. AppKit raises an exception for places like these.
+            (CGFloat.nan, 80, corner), (60, .infinity, corner), (1e300, 80, corner)
+        ] {
+            let host = Host(sprite: sprite) {
+                $0.defaults.set(Double(x), forKey: "petX")
+                $0.defaults.set(Double(y), forKey: "petY")
+            }
+            expectEqual(host.controller.panel.frame.origin, expected, "The pet saved at \(x), \(y)")
+            expectEqual(host.defaults.double(forKey: "petX"), expected.x, "A usable place must be saved")
             host.controller.stop()
         }
     }
