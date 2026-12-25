@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 
 // Both change with every release, once its files can be downloaded.
-const VERSION = 'v1.4.1'
+const VERSION: string = 'v1.4.1'
 const DMG_SHA256 = '94d2f16d8320a217…5247e1881b181a14'
 
 // v1.5.0 gave the pet her new name, and the picture of the control center already shows it.
