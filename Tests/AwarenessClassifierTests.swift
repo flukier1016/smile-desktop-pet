@@ -12,9 +12,8 @@ private struct SceneCase {
     let expected: PetScene
 }
 
-@main
 enum AwarenessClassifierTests {
-    static func main() {
+    static func run() {
         let cases: [SceneCase] = [
             SceneCase(name: "coding", app: "Codex", bundle: "com.openai.codex", title: "", text: "", idle: 1, active: 30, hour: 14, expected: .coding),
             SceneCase(name: "claude coding", app: "Claude", bundle: "com.anthropic.claudefordesktop", title: "", text: "", idle: 1, active: 30, hour: 14, expected: .coding),
@@ -41,10 +40,7 @@ enum AwarenessClassifierTests {
             SceneCase(name: "late generic", app: "Finder", bundle: "com.apple.finder", title: "", text: "", idle: 1, active: 30, hour: 23, expected: .lateNight)
         ]
 
-        var failures: [String] = []
-        if PetScene.allCases.count != 23 {
-            failures.append("scene count: expected 23, got \(PetScene.allCases.count)")
-        }
+        expectEqual(PetScene.allCases.count, 23, "scene count")
         for item in cases {
             let result = AwarenessClassifier.classify(
                 appName: item.app,
@@ -55,18 +51,7 @@ enum AwarenessClassifierTests {
                 activeDuration: item.active,
                 hour: item.hour
             )
-            if result != item.expected {
-                failures.append("\(item.name): expected \(item.expected.rawValue), got \(result.rawValue)")
-            }
-        }
-
-        if failures.isEmpty {
-            print("Awareness classifier: \(cases.count) cases passed")
-        } else {
-            for failure in failures {
-                fputs("FAIL: \(failure)\n", stderr)
-            }
-            exit(1)
+            expectEqual(result, item.expected, item.name)
         }
     }
 }

@@ -25,35 +25,27 @@ if [[ ! -f "$PROJECT_DIR/Assets/AppIcon.icns" ]]; then
   exit 1
 fi
 
-xcrun --sdk macosx swiftc \
-  -swift-version 5 \
-  -parse-as-library \
-  -O \
-  -target arm64-apple-macos13.0 \
-  "$PROJECT_DIR/Sources/Awareness.swift" \
-  "$PROJECT_DIR/Sources/CompanionProgress.swift" \
-  "$PROJECT_DIR/Sources/ControlCenter.swift" \
-  "$PROJECT_DIR/Sources/PetApp.swift" \
-  -framework AppKit \
-  -framework QuartzCore \
-  -framework ScreenCaptureKit \
-  -framework Vision \
-  -o "$BUILD_DIR/SmilePet-arm64"
+build_arch() {
+  xcrun --sdk macosx swiftc \
+    -swift-version 5 \
+    -parse-as-library \
+    -O \
+    -target "$1-apple-macos13.0" \
+    "$PROJECT_DIR"/Sources/*.swift \
+    -framework AppKit \
+    -framework QuartzCore \
+    -framework ScreenCaptureKit \
+    -framework Vision \
+    -o "$BUILD_DIR/SmilePet-$1"
+}
 
-xcrun --sdk macosx swiftc \
-  -swift-version 5 \
-  -parse-as-library \
-  -O \
-  -target x86_64-apple-macos13.0 \
-  "$PROJECT_DIR/Sources/Awareness.swift" \
-  "$PROJECT_DIR/Sources/CompanionProgress.swift" \
-  "$PROJECT_DIR/Sources/ControlCenter.swift" \
-  "$PROJECT_DIR/Sources/PetApp.swift" \
-  -framework AppKit \
-  -framework QuartzCore \
-  -framework ScreenCaptureKit \
-  -framework Vision \
-  -o "$BUILD_DIR/SmilePet-x86_64"
+# The two architectures do not depend on each other, so compile them together.
+build_arch arm64 & arm_pid=$!
+build_arch x86_64 & intel_pid=$!
+failed=0
+wait "$arm_pid" || failed=1
+wait "$intel_pid" || failed=1
+(( failed == 0 )) || { echo "Compilation failed" >&2; exit 1; }
 
 lipo -create \
   "$BUILD_DIR/SmilePet-arm64" \

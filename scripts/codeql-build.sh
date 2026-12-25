@@ -19,10 +19,7 @@ xcrun --sdk macosx swiftc \
   -parse-as-library \
   -Onone \
   -target "$target" \
-  "$PROJECT_DIR/Sources/Awareness.swift" \
-  "$PROJECT_DIR/Sources/CompanionProgress.swift" \
-  "$PROJECT_DIR/Sources/ControlCenter.swift" \
-  "$PROJECT_DIR/Sources/PetApp.swift" \
+  "$PROJECT_DIR"/Sources/*.swift \
   -framework AppKit \
   -framework QuartzCore \
   -framework ScreenCaptureKit \
