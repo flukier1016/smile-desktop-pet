@@ -96,6 +96,7 @@ final class CompanionStore {
         static let totalInteractions = "companion.totalInteractions"
         static let streak = "companion.streak"
         static let lastCompletedDay = "companion.lastCompletedDay"
+        static let lastCompletedOffset = "companion.lastCompletedOffset"
     }
 
     private static let levelThresholds = [0, 40, 100, 180, 280]
@@ -118,9 +119,7 @@ final class CompanionStore {
         self.defaults = defaults
         self.calendar = calendar
         // Versions before 1.5.0 stored the exact time, which nobody needs to know.
-        if let date = defaults.object(forKey: Key.lastCompletedDay) as? Date {
-            defaults.set(dayStamp(for: date), forKey: Key.lastCompletedDay)
-        }
+        if let date = defaults.object(forKey: Key.lastCompletedDay) as? Date { saveCompletion(at: date) }
     }
 
     func snapshot(at date: Date = Date()) -> CompanionSnapshot {
@@ -231,7 +230,12 @@ final class CompanionStore {
         // the future. Neither is a missed day, and neither is a new one.
         let isNewDay = daysSinceCompletion(at: date) ?? 1 >= 1
         defaults.set(max(1, currentStreak(at: date) + (isNewDay ? 1 : 0)), forKey: Key.streak)
+        saveCompletion(at: date)
+    }
+
+    private func saveCompletion(at date: Date) {
         defaults.set(dayStamp(for: date), forKey: Key.lastCompletedDay)
+        defaults.set(calendar.timeZone.secondsFromGMT(for: date), forKey: Key.lastCompletedOffset)
     }
 
     /// Counts calendar days, not hours: a day finished in Shanghai and the next one
@@ -239,7 +243,13 @@ final class CompanionStore {
     private func daysSinceCompletion(at date: Date) -> Int? {
         guard let last = defaults.string(forKey: Key.lastCompletedDay).flatMap(Self.dayNumber),
               let today = Self.dayNumber(dayStamp(for: date)) else { return nil }
-        return today - last
+        // Flying east skips a day that nobody could have used. It was not missed if the
+        // next day has not yet passed where the last one was finished. An offset that no
+        // place on earth has is damaged, and `TimeZone` would crash on it.
+        guard today - last > 1, let offset = defaults.object(forKey: Key.lastCompletedOffset) as? Int,
+              (-50_400...50_400).contains(offset), let zone = TimeZone(secondsFromGMT: offset),
+              let there = Self.dayNumber(dayStamp(for: date, in: zone)) else { return today - last }
+        return max(1, min(today, there) - last)
     }
 
     private static func dayNumber(_ stamp: String) -> Int? {
@@ -253,10 +263,10 @@ final class CompanionStore {
         return Int((day.timeIntervalSince1970 / 86_400).rounded())
     }
 
-    private func dayStamp(for date: Date) -> String {
+    private func dayStamp(for date: Date, in zone: TimeZone? = nil) -> String {
         // The person's own calendar may count its years differently.
         var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
+        gregorian.timeZone = zone ?? calendar.timeZone
         let components = gregorian.dateComponents([.year, .month, .day], from: date)
         return String(
             format: "%04d-%02d-%02d",

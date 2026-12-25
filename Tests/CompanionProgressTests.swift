@@ -110,6 +110,20 @@ enum CompanionProgressTests {
         completeDay(newYork, at: date("2031-01-01T12:00:00-05:00"))
         expectEqual(completeDay(newYork, at: date("2026-12-26T12:00:00-05:00")).after.streak, 1, "A corrected clock must not trap the streak")
         expectEqual(completeDay(newYork, at: date("2026-12-27T12:00:00-05:00")).after.streak, 2, "The streak must grow again")
+
+        // Flying east skips a day, which was only missed if it has gone by at home as well.
+        for (home, finished, away, next, streak) in [
+            ("America/Los_Angeles", "2026-12-24T20:00:00-08:00", "Asia/Hong_Kong", "2026-12-26T08:00:00+08:00", 1),
+            ("America/New_York", "2026-12-24T23:59:00-05:00", "Asia/Taipei", "2026-12-26T12:59:00+08:00", 1),
+            ("Pacific/Pago_Pago", "2026-12-24T23:30:00-11:00", "Pacific/Kiritimati", "2026-12-26T00:35:00+14:00", 1),
+            ("America/Los_Angeles", "2026-12-24T20:00:00-08:00", "Asia/Hong_Kong", "2026-12-26T16:01:00+08:00", 0)
+        ] {
+            let defaults = InMemoryDefaults()
+            completeDay(CompanionStore(defaults: defaults, calendar: calendar(home)), at: date(finished))
+            let landed = CompanionStore(defaults: defaults, calendar: calendar(away))
+            expectEqual(landed.snapshot(at: date(next)).streak, streak, "\(home) to \(away), landing \(next)")
+            expectEqual(completeDay(landed, at: date(next)).after.streak, streak + 1, "The day after landing \(next)")
+        }
     }
 
     private static func storesNoTimeOfDay() {
@@ -120,6 +134,7 @@ enum CompanionProgressTests {
         expect(done.after.totalExperience == 43, "A full day is worth 15 + 4 × 2 + 20")
         expectEqual(store.record(.fortune, at: date("2026-12-22T10:08:00+08:00")).after.totalExperience, 46, "The bonus is paid once a day")
         expectEqual(defaults.object(forKey: "companion.lastCompletedDay") as? String, "2026-12-22", "Only the day may be stored")
+        expectEqual(defaults.integer(forKey: "companion.lastCompletedOffset"), 8 * 3600, "And how far that day is from UTC")
 
         // Almost two days later in hours, but the very next day on the calendar.
         let newYork = CompanionStore(defaults: defaults, calendar: calendar("America/New_York"))
@@ -153,6 +168,9 @@ enum CompanionProgressTests {
             let after = completeDay(store, at: date("2026-12-25T12:00:00Z")).after
             expect(after.experienceInLevel >= 0 && after.streak == 1 && (0...1).contains(after.levelProgress),
                 "\(value) in the preferences must not crash or show nonsense")
+            defaults.set("2026-12-20", forKey: "companion.lastCompletedDay")
+            defaults.set(value, forKey: "companion.lastCompletedOffset")
+            expectEqual(store.snapshot(at: date("2026-12-26T12:00:00Z")).streak, 0, "\(value) is no time zone")
             defaults.removeObject(forKey: "companion.lastCompletedDay")
             defaults.removeObject(forKey: "companion.dayStamp")
         }
