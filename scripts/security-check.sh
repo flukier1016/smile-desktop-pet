@@ -69,8 +69,8 @@ fi
 network_pattern='URLSession|URLConnection|URLDownload|CFNetwork|CFHTTP|CFSocket|CFStream|WebSocket|getaddrinfo'
 network_pattern+='|NW(Connection|Browser|Listener|PathMonitor)|WKWebView|MCSession|CKContainer'
 network_pattern+='|import[[:space:]]+(Network|WebKit|CloudKit|MultipeerConnectivity)'
-network_pattern+='|(^|[^A-Za-z])([A-Z][A-Za-z0-9]*|([A-Z][A-Za-z0-9]*)?\.init)\((contentsOf|url|byReferencing):'
-network_pattern+='|(^|[^A-Za-z.])(Process|NSTask)([^A-Za-z]|$)|posix_spawn|popen\(|NSAppleScript|NSUserScriptTask'
+network_pattern+='|(^|[^A-Za-z])([A-Z][A-Za-z0-9]*|([A-Z][A-Za-z0-9]*)?\.init)[[:space:]]*\((contentsOf|url|byReferencing):'
+network_pattern+='|\.resourceBytes|(^|[^A-Za-z])(Process|NSTask)[[:space:]]*([^A-Za-z[:space:]]|$)|posix_spawn|popen\(|NSAppleScript|NSUserScriptTask'
 if found -R -e "$network_pattern" Sources; then
   echo "Network API found in app sources; update privacy and security review first." >&2
   exit 1

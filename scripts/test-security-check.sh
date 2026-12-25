@@ -12,7 +12,8 @@ check() {
   mkdir -p "$repository/scripts" "$repository/Sources"
   cp "$PROJECT_DIR/scripts/security-check.sh" "$repository/scripts/"
   cp "$PROJECT_DIR/Info.plist" "$PROJECT_DIR/build.sh" "$repository/"
-  print -r -- 'let greeting = "Hello"; list.append(contentsOf: [1])' > "$repository/Sources/Pet.swift"
+  print -r -- '// Process the picture first.
+let greeting = "Hello"; list.append(contentsOf: [1])' > "$repository/Sources/Pet.swift"
   git -C "$repository" init --quiet
   (cd "$repository" && eval "$2")
   "$repository/scripts/security-check.sh" >"$sandbox/$1.log" 2>&1
@@ -41,7 +42,8 @@ for call in 'URLSession.shared.dataTask(with: url)' 'let socket = NWConnection(t
   'let page = try String(contentsOf: url)' 'let bytes = try Data(contentsOf: url)' \
   'let picture = NSImage(contentsOf: url)' 'let task = Process()' 'let bytes = try Data.init(contentsOf: url)' \
   'let bytes: Data = try .init(contentsOf: url)' 'let stream = InputStream(url: url)' 'let task = Process.init()' \
-  'let task: Process = .init()' 'let pages = PDFDocument(url: url)'; do
+  'let task: Process = .init()' 'let pages = PDFDocument(url: url)' 'let bytes = try Data (contentsOf: url)' \
+  'let task = Foundation.Process()' 'try Process.run(url, arguments: [])' 'for try await byte in url.resourceBytes {}'; do
   problem "$call" "print -r -- '$call' >> Sources/Pet.swift"
 done
 failed=0
