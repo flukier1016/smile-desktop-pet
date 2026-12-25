@@ -38,6 +38,14 @@ test('production JavaScript stays under 16 KiB without shipping the template run
     `JavaScript budget exceeded: ${sizes.join(', ')} bytes`)
 })
 
+test('the rules for small screens reach older browsers, too', async () => {
+  const assets = new URL('../dist/assets/', import.meta.url)
+  const files = (await readdir(assets)).filter((file) => file.endsWith('.css'))
+  const styles = (await Promise.all(files.map((file) => readFile(new URL(file, assets), 'utf8')))).join('')
+  assert.match(styles, /@media \(max-width:640px\)/)
+  assert.doesNotMatch(styles, /@media[^{]*[<>]/, 'Safari 16.3, Chrome 103, and older ones skip everything behind (width <= 640px)')
+})
+
 test('link previews get complete addresses once the site has one', async () => {
   assert.equal(siteAddress({}), undefined)
   assert.equal(String(siteAddress({ RAILWAY_PUBLIC_DOMAIN: 'pet.up.railway.app' })), 'https://pet.up.railway.app/')
