@@ -23,6 +23,9 @@ pnpm test
 `railway.json` 已包含生产构建、启动、健康检查与失败重启配置。部署时将服务根目录
 设为 `smilepet-landing`，或直接在本目录执行 `railway up`。
 
+聊天软件和社交网站的预览图需要完整网址。构建时优先读取 `SITE_URL`，其次用 Railway
+提供的 `RAILWAY_PUBLIC_DOMAIN`；两者都没有时保留相对路径。
+
 生产服务启用 Railway 内置 CDN。HTML 同时用 `s-maxage` 与 Fastly
 `Surrogate-Control` 声明一小时共享缓存，并用 `max-age=60` 兼容 Railway 当前的
 HTML TTL 行为与浏览器短缓存；成功部署后 Railway 自动清理全部 CDN 缓存。

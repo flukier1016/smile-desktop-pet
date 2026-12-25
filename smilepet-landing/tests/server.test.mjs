@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { createStaticServer } from '../server.mjs'
 
@@ -97,4 +99,17 @@ test('missing files, malformed paths, traversal, binary assets, and unsupported 
   assert.equal((await get('/%2e%2e/server.mjs')).status, 404)
   assert.equal((await get('/', {}, 'POST')).status, 405)
   assert.deepEqual((await get('/pet.png')).body, Buffer.from([1, 2, 3]))
+})
+
+test('the server ends by itself when a new deployment replaces it', { timeout: 20_000 }, async () => {
+  const program = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
+    env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const [message] = await once(program.stdout, 'data')
+  const response = await fetch(`http://127.0.0.1:${String(message).match(/\d+/)[0]}/`)
+  assert.equal(response.status, 200)
+  await response.arrayBuffer()
+  program.kill('SIGTERM')
+  const [code, signal] = await once(program, 'exit')
+  assert.deepEqual([code, signal], [0, null])
 })

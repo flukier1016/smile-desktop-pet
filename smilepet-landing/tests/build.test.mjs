@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { test } from 'node:test'
+import { siteAddress, withSiteAddress } from '../scripts/site-address.mjs'
 
 test('production HTML contains the product and download link before JavaScript executes', async () => {
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
@@ -19,4 +20,17 @@ test('production JavaScript stays under 16 KiB without shipping the template run
   const sizes = await Promise.all(scripts.map(async (file) => (await stat(new URL(file, assets))).size))
   assert.ok(sizes.reduce((sum, size) => sum + size, 0) < 16 * 1024,
     `JavaScript budget exceeded: ${sizes.join(', ')} bytes`)
+})
+
+test('link previews get complete addresses once the site has one', async () => {
+  assert.equal(siteAddress({}), undefined)
+  assert.equal(String(siteAddress({ RAILWAY_PUBLIC_DOMAIN: 'pet.up.railway.app' })), 'https://pet.up.railway.app/')
+  const address = siteAddress({ SITE_URL: 'https://pet.example', RAILWAY_PUBLIC_DOMAIN: 'pet.up.railway.app' })
+  const template = await readFile(new URL('../index.html', import.meta.url), 'utf8')
+  assert.equal(withSiteAddress(template, undefined), template)
+  const html = withSiteAddress(template, address)
+  assert.match(html, /<link rel="canonical" href="https:\/\/pet\.example\/" \/>/)
+  assert.match(html, /property="og:url" content="https:\/\/pet\.example\/"/)
+  assert.match(html, /property="og:image" content="https:\/\/pet\.example\/og-image\.png"/)
+  assert.throws(() => withSiteAddress('<head></head>', address), /Missing preview image/)
 })

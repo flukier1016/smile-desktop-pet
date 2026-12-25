@@ -149,5 +149,8 @@ export async function createStaticServer({ directory = root } = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const server = await createStaticServer()
   const port = Number.parseInt(process.env.PORT || '4173', 10)
-  server.listen(port, '0.0.0.0', () => console.log(`SmilePet landing is ready on port ${port}`))
+  server.listen(port, '0.0.0.0', () => console.log(`SmilePet landing is ready on port ${server.address().port}`))
+  // A new deployment stops the old one with SIGTERM. As the first process of a
+  // container, Node would ignore it and get killed in the middle of a download.
+  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close())
 }
