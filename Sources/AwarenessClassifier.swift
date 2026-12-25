@@ -306,16 +306,14 @@ enum AwarenessClassifier {
     /// "1,204", but not the "5," of "Tests run: 5, Failures: 0".
     private static let some = "(?<![0-9.])[1-9][0-9]*(?:,[0-9]{3})*(?![0-9])"
     /// Neither the start of a time nor of a code like 0x80070005.
-    private static let zero = "0(?![0-9]|x[0-9a-f]|[:.][0-9])"
-    /// Vision takes a slashed zero for one of these signs as well, or for two in a row. They
-    /// only mean zero between a tool's words: at the start of a line, "•" begins a list.
-    private static let none = "(?:(?<![0-9.])\(zero)(?: [)|il](?= ))?"
-        + "|[obdpqe@ø•②](?=(?: [)|il])? (?-i:fail|errors?\\b|tests? fail|□))(?<=(?:[,;(|，；（] {0,8}|\\bwith ).)(?: [)|il])?"
-        + "|[obdpqe@ø•②](?=\\s*(?:$|[\\t,;，；]))(?<=(?:\\bfail {1,4}|\\b(?:failed|failures|errors)(?:[:：] {0,8}| )).)"
-        + "|\(start)[obdpqe@ø•②](?= (?-i:failures?|errors?), [0-9]))"
+    private static let none = "(?<![0-9.])0(?![0-9]|x[0-9a-f]|[:.][0-9])"
     private static let tests = "(?:(?:tests?|checks?|examples?|specs?|suites?) )?"
+    /// As in "0 of 24 tests failed", "3/5 passed".
+    private static let outOf = "(?: (?:out )?of (?:the )?| ?/ ?)"
     /// A row of the window can have several columns, with a tab between them.
-    private static let start = "(?:^|\\t)[^\\w\\t]*", end = "\\s*(?:$|\\t)"
+    private static let start = "(?:^|\\t)[^\\w\\t\"'`“]*", end = "\\s*(?:$|\\t)"
+    /// The number before it is all of the count.
+    private static let stop = "(?=\\s*(?:$|[\\t,;|)]))"
 
     /// Every result has one of these words. Few lines of a window do.
     private static let keyword = regex(
@@ -325,100 +323,166 @@ enum AwarenessClassifier {
 
     /// What only a tool prints.
     private static let breakdown = regex([
-        ":[0-9]+: (?:fatal )?error:", "\\([0-9]+(?:,[0-9]+)?\\): (?:fatal )?error\\b", "\\berror\\[e[0-9]+\\]", "\\berror (?:ts|cs)[0-9]+:",
-        "\\berror: (?:could not|cannot|failed|no such|unable|aborting|fatalerror)\\b", "\(start)error: .*\\b(?:failed|exited)\\b",
+        ":[0-9]+: ?(?:fatal )?error:", "\\([0-9]+(?:,[0-9]+)?\\): (?:fatal )?error\\b", "\\berror\\[e[0-9]+\\]", "\\berror (?:ts|cs)[0-9]+:",
+        "\\berror: ?(?:could not|cannot|failed|no such|unable|aborting|fatalerror)\\b", "\(start)error: ?.*\\b(?:failed|exited)\\b",
         "\\berror during build\\b", "\\b(?:command failed|process (?:completed|finished)) with exit code \(some)",
-        "\\bfatal: (?!(?:true|false|nil|null|bool(?:ean)?)\\b)", "\\bfatal error:", "\\bsegmentation fault\\b",
-        "\\btraceback \\(most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: runtime error\\b",
+        "\\bfatal: ?(?! ?(?:true|false|nil|null|bool(?:ean)?)\\b)", "\\bfatal error:", "\\bsegmentation fault\\b",
+        "\\btraceback ?[(il|]? ?most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: runtime error\\b",
         "\\b(?:uncaught|unhandled) \\w*(?:exception|error)\\b", "\\bno module named\\b", "\\bcompilation failure\\b",
-        "\\bnpm err(?:!|or (?:code|errno|path|command)\\b)", "\\] (?:error|错误) \(some)",
-        "[:：][0-9]+[:：] ?(?:致命)?错误[:：]", "致命错误[:：]", "(?:未捕获|未处理|未经处理)的?异常[:：]",
+        "\\bnpm err(?:!|or (?:code|errno|path|command)\\b)", "\\] ?(?:error|错误) \(some)",
+        ":[0-9]+: ?(?:致命)?错误:", "致命错误:", "(?:未捕获|未处理|未经处理)的?异常:",
         // Not every FAILED: source code has them, too.
-        "(?-i:\\bBUILD FAILURE\\b|\\b(?:BUILD|TESTS?) FAILED\\b|\\*\\* [A-Z ]+ FAILED|--- FAIL:|\\bERROR in \\S|\(start)FAIL\\b(?!['\",]| =)"
-            + "|\(start)FAILED(?: \\(|:? +\\S*[/.:]\\S|\(end))|\\[ *FAILED *\\]|(?:\\.\\.\\.|…|result:) ?FAILED\\b"
+        "(?-i:\\bBUILD FAILURE\\b|\\b(?:BUILD|TESTS?) FAILED\\b|\\*\\* [A-Z ]+ FAILED|--- FAIL:|\\bERROR in \\S|\(start)FAIL\\b(?!['\",]| =|:?\\s*\(none))"
+            + "|\(start)FAILED(?: ?\\(|:? +\\S*[/.:]\\S|\(end))|\\[ *FAILED *\\]|(?:\\.\\.\\.|…|result:) ?FAILED\\b"
             + "|> .+ FAILED\(end)|\\bFAILED in [0-9])"
     ].joined(separator: "|"), .caseInsensitive)
 
+    /// In "Passed: 5 Failed: 0", the five does not belong to the word behind it.
+    private static let ofItsOwn = "(?!:\\s*[0-9]|\\s+\(none)\(stop))"
+    /// "2 errors" may stand behind them.
+    private static let neighbors = "(?:passed|failed|failures?|found|with|and|was|were|errors|warnings?|warning\\(s\\))"
+    /// Not "in case of a failure", "the notification about a failure", and so on.
+    private static let itself = "(?! ?(?:时|[之以]?后|的|就|则|会|也|都|再|才|或|和|与|以?及|率|这"
+        + "|原因|处理|重试|自动|通知|告警|提醒|日志|次数|场景|页面))"
+
     /// What people say as well, so the words around it count.
     private static let failure = regex([
-        "\(some) ?\(tests)(?:fail|failed|failures?|failing)\\b", "\\bfail +\(some)\(end)",
-        "(?:\(start)|\\(|\\b(?:passed|failed|failures?|found|with|and),? )\(some) errors?\\b",
-        "\\b(?:failed|failures|errors)(?::\\s*\(some)| \(some),)",
-        "\\b(?:build|compilation|tests?|deployment) failed\\b(?! out of)", "\\bfailed to compile\\b", "报错(?:了|[:：] ?\\S)",
-        "失败(?:数|用例|测试)?[:：]?\\s*\(some)(?! ?次)",
+        "\(some) ?\(tests)(?:fail|failed|failures?|failing)\\b\(ofItsOwn)(?! (?:login|attempt))", "(?<![\\w-])fail:? +\(some)\(end)",
+        "(?:\(start)|(?<=[(:/] {0,4}|\\b\(neighbors),? {1,12}))\(some) error(?:s?\\b|\\(s\\))",
+        "(?<![\\w-])(?:failed|failures|errors)(?::\\s*\(some)| \(some)\(stop))",
+        "\\b(?:build|compilation|tests?|deployment) failed\\b(?! out of)", "\\bfailed to compile\\b", "报错(?:了|: ?\\S)",
+        "\\bbuild (?:completed|finished) (?:with (?:(?:\(some) )?(?:errors?|failures?)\\b|exit code \(some))|unsuccessfully\\b)",
+        "(?:编译|构建|部署|打包)完成,? ?(?:但|不过)(?:[是还仍]|仍然)*(?:有|存在|出现)[^,。]{0,6}(?:错误|报错)",
+        "警告:?\\s*[0-9]+[,;]?\\s*错误:?\\s*\(some)",
+        "失败(?:数|用例|测试)?:?\\s*\(some)(?! ?次)",
         "\(some) ?(?:个|项|条)?(?:测试|用例|检查)?(?:失败|未通过|没有?通过|不通过)",
-        "(?:编译|构建|测试|部署|运行|生成|打包|安装)(?:失败|出错)(?![:：]? ?\(zero))(?! ?(?:时|后|的|就|则|会|也|或|和|率|原因|处理|重试|通知))",
-        "测试(?:未|没有?|不)(?:全部)?通过", "(?:有|发现|共|[，,:：\\s]|^)\(some) ?个错误", "(?:发生|出现|抛出)了?(?:未知|意外)?异常[:：]"
+        "(?:编译|构建|测试|部署|运行|生成|打包|安装)(?:失败|出错)(?!:? ?\(none))\(itself)",
+        "测试(?:未|没有?|不)(?:全部)?通过", "(?:有|发现|共|[,:\\s]|^)\(some) ?个错误", "(?:发生|出现|抛出)了?(?:未知|意外)?异常:"
     ].joined(separator: "|"), .caseInsensitive)
 
     private static let success = regex([
-        "\(some) \(tests)(?:pass|passed|passing)\\b", "\\bfail +\(none)\(end)",
+        "(?<!/|\\bof |\\bthe )\(some) \(tests)(?:pass|passed|passing)\\b\(ofItsOwn)", "(?<![0-9./])([1-9][0-9]*)\(outOf)\\1 \(tests)passed\\b",
+        "(?:\(none)|\\bnone)\(outOf)[0-9]+ \(tests)failed\\b", "\\bfail:? +\(none)(?=\\s*(?:$|[\\t|\\]]))",
         "\(none) ?\(tests)(?:fail|failed|failures?|failing|errors?)\\b",
-        "\\b(?:failed|failures|errors)(?::\\s*\(none)| \(none),)",
-        "\\bran \(some) tests? in [0-9]", "\\bok \\(\(some) tests?,", "\(start)ok\\s+\\S+\\s+(?:[0-9.]+s\\b|\\(cached\\))",
-        "失败(?:数|用例|测试)?[:：]?\\s*\(none)", "\(none) ?(?:个|项|条)?(?:测试|用例|检查)?失败", "\(none) ?个错误",
-        "\\bbuild (?:succeeded|successful|success|completed?|finished successfully)\\b", "\\bbuilt in [0-9.]+ ?m?s\\b",
-        "\\btests? succeeded\\b", "\\btest run successful\\b", "\\*\\* [a-z ]+ succeeded", "\\[ *PASSED *\\] \(some) tests?\\b",
+        "\\b(?:failed|failures|errors)(?::\\s*\(none)| \(none)\(stop))",
+        "\\bran \(some) tests? in [0-9]", "\\bok ?\\(\(some) tests?,", "\(start)ok\\s+\\S+\\s+(?:[0-9.]+s\\b|\\(cached\\))",
+        "失败(?:数|用例|测试)?:?\\s*\(none)", "\(none) ?(?:个|项|条)?(?:测试|用例|检查)?失败", "\(none) ?个错误",
+        "\\bbuild (?:succeeded|finished (?:successfully|with exit code \(none))|success(?:ful)?(?= in [0-9]|\\s*(?:[.!,:(\\t]|$)))",
+        "\\bbuild completed?(?= successfully\\b| in [0-9]| with (?:[0-9]+ )?warnings?\\b|\\s*(?:[.!,:(\\t]|$))", "\\bbuilt in [0-9.]+ ?m?s\\b",
+        "\\btests? succeeded\\b", "\\btest run successful\\b", "\\*\\* [a-z ]+ succeeded", "\\[ *PASSED *\\] ?\(some) tests?\\b",
         "\\bfinished\\b.{0,60} target\\(s\\) in [0-9]",
-        "\\b(?:successfully built|compiled successfully)\\b", "\\b(?:tests?|checks) passed\\b",
-        "(?:编译|构建|部署|生成|打包)(?:成功|完成)", "已(?:成功|完成)(?:编译|构建|部署|生成|打包)", "(?:测试|用例)(?:[，,] ?)?(?:已|均|都|全部)*通过"
+        "\\b(?:successfully built|compiled successfully)\\b", "\\b(?:tests?|checks) passed\\b(?!:?\\s*\(none))",
+        "\\ball (?:[0-9]+ )?(?:tests|checks|specs) (?:have |are )?pass(?:ed|ing)?\\b",
+        "(?:编译|构建|部署|打包)(?:成功|完成(?!度|时间))(?!,? ?(?:但|不过))",
+        "(?<!\\p{Han})(?:项目)?生成成功", "已成功(?:(?:编译|构建|部署|打包)(?!的)|生成(?!\\p{Han}))",
+        "已完成(?:编译|构建|部署|打包)(?!\\p{Han})", "(?:测试|用例|编译|构建|检查)(?:, ?)?(?:已|均|都|全部)*通过"
     ].joined(separator: "|"), .caseInsensitive)
 
-    // In these patterns, "□" stands for the result.
+    // In these patterns, "▣" stands for the result, and "□" for one without a number of its own.
 
     /// The rest of the same part of a sentence.
-    private static let near = "[^，。；：！？、,;:!?\\t.]*(?:\\.(?!\\s)[^，。；：！？、,;:!?\\t.]*)*"
-    private static let ifs = "(?:\\b(?:if|when|whenever|unless|whether|in case|once|assuming)\\b"
-        + "|如果|假如|假设|要是|一旦|万一|除非|每次|每当|当(?!前)|若(?!干)|防止|避免|以防|是否)"
-    /// Words that change nothing between "no" or "fixed" and the failure.
-    private static let fillers = "(?:[了过的会再还能被让有是好掉完这那 ]|任何|出现|发生|看到|遇到|发现|导致|上次|剩下|其余"
-        + "|\\b(?:the|any|all|an?|these|those|my|your|our|its|of|more|last|remaining)\\b)*"
+    private static let near = "[^,。;:!?、\\t.]*(?:\\.(?!\\s)[^,。;:!?、\\t.]*)*"
+    private static let ifs = "(?:\\b(?:if|unless|whether|in case|assuming)\\b"
+        + "|如果|假如|假设|要是|一旦|万一|除非|每次|每当|当(?!前)|若(?!干)|防止|避免|以防|以免|免得|是否)"
+    /// Words that change nothing between "no" or "fixed" and the result.
+    private static let fillers = "(?:[了过的会再还能被让有是见好掉完这那 ]|任何|一定|一个|哪个|再次|因此|出现|发生|看到|遇到|发现|提示|显示|触发|误报|报告"
+        + "|导致|引起|造成|上次|一次|剩下|其余|\\b(?:the|any|all|an?|these|those|my|your|our|its|of|more|last|remaining)\\b)*"
 
     /// Source code and quotations: in quotes, in braces, in a list, in a comment, a name, or
     /// the title of a commit behind its number.
     private static let code = [
-        "(?:^|[\\s(\\[{,:=|])[a-z]?(?:\"[^\"\\t]*|'[^'\\t]*|`[^`\\t]*)□", "“[^”\\t]*□", "\\{[^}\\t]*□", "(?:^|\\s)(?://|/\\*)\\s.*□",
-        "\\becho\\b.*□", "□\\.[a-z]", "□: ?[\\w\\[\\], |.]+ = ", "□ ?(?:[-+*/!]?=|={2,3}) *[^\\s=]",
-        "\(start)(?:[0-9]+\\s+)?(?:\\w+[\"']?\\s*[:=][^\\t]*)?□[^\\t]*,\(end)", "(?:^|[\\s\\[])(?=[0-9]*[a-f])[0-9a-f]{7,12}\\]? [^\\t]*□"
+        "(?:^|[\\s(\\[{,:=|])[bfru]?(?:\"[^\"\\t]*|'[^'\\t]*|`[^`\\t]*)▣",
+        "[“「『《][^”」』》\\t]*▣", "\\{[^}\\t]*▣", "(?:^|\\s)(?://[/!]?|/\\*\\*?|<!--|#define)\\s[^\\t]*▣",
+        "\\becho\\b[^\\t]*▣", "▣(?:\\.[a-z]|</)", "(?:\\b(?:name|title|message)|标题|名称|关键词): ?\(near)▣",
+        "▣: ?[\\w\\[\\], |.]+ = ", "▣ ?(?:[-+*/!]?=|={2,3}) *[^\\s=]",
+        "\(start)(?:[0-9]+\\s+)?(?:\\w+[\"']?\\s*[:=][^\\t,]*)?▣[^\\t,]*,\(end)",
+        "(?:^|[\\s\\[])(?=[0-9]*[a-f])[0-9a-f]{7,12}\\]? [^\\t]*▣"
     ]
-    private static let isCode = regex(code.joined(separator: "|"), .caseInsensitive)
+    private static let isCode = excuse(code)
+
+    private static let repaired = "(?:修复|修好|修正|改正|解决|搞定)"
 
     /// It did not happen, it may, or it is repaired.
-    private static let noFailure = regex((code + [
-        "\(ifs)\(near)□", "(?:\\b(?:why|where|previously)\\b|怎么|为什么|为何|之前|原来)\(near)□", "[、或]□|□[、或]",
-        "□(?: before\\b|了?(?:就|的话)|\(near)(?:吗|怎么办|[?？]))",
-        "(?:\\b(?:no|not|never|without|after)\\b|n't\\b|\(none)|[没沒不未無无免零会]|别(?!的)|可能|常见)\(fillers)□",
-        "(?:\\b(?:fix|resolv|avoid|prevent|handl|catch)[a-z]*|\\b(?:ignore|ignoring)|修复|修好|修掉|解决|处理|忽略|消除|模拟)\(fillers)□",
-        "\(start)(?:fix(?:e[sd])?(?:\\([^()\\t]*\\))?!?|修复|修正)[:：]\(near)□",
-        "□\(near)(?:(?<!需要|待|要|未|没|无法)(?:修复|修好|解决|搞定)|(?<!be |not )\\b(?:fixed|resolved|gone|now pass)\\b)"
-    ]).joined(separator: "|"), .caseInsensitive)
+    private static let noFailure = excuse(code + [
+        "(?:\(none)|\\bnone)\(outOf)(?:[0-9]+ ?)?▣", "(?:^|\\t)\\s*(?:[✓✔√✅]|ok [0-9]+\\b)[^\\t✗✘×❌]*▣", "□/|/□",
+        "\(ifs)\(near)▣", "\\b(?:when|whenever|once)\\b\(fillers)▣",
+        "(?:\\b(?:why|where|previously)\\b|怎么(?!又)|为什么|为何)\(near)▣",
+        "(?:之前|原来|先前|上次)(?:[的有会曾 ]|一直|经常|老是|总是?)*▣", "[、或]▣|▣[、或]", "▣(?: before\\b|了?(?:就|的话)|\(near)(?:吗|怎么办|[?]))",
+        "(?:\\b(?:no|not|never|without|after)\\b|n't\\b|[没沒不未無无免零会]|别(?!的)|[并而]非)\(fillers)▣",
+        "(?:可能|常见|或许|也许|偶尔|有时|很少|容易|否则|将|像|[比例]如:?|判断|识别|认出|标记为)\(fillers)▣", "\(none) ?(?:个|项|条)?\(fillers)□",
+        "不(?:再|会|应|该|用|必|是|算|等于|代表|意味|表示|至于|容易|可能|能算|能说)\(near)▣",
+        "(?<![0-9] )\\b(?:fix|resolv|repair|address|remov|skip|avoid|prevent|handl|catch|rerun|ignor)[a-z]*\(fillers)▣",
+        "(?:修[复好掉正]|改正|纠正|解决|处理|排查|删除|跳过|忽略|消除|模拟)\(fillers)▣",
+        "\(start)(?:fix(?:e[sd])?(?:\\([^()\\t]*\\))?!?|修[复正]):\(near)▣",
+        "▣(?:\(near), ?)?\(near)(?:(?:已经?|现已|都|全部|均|刚|并)\(repaired)|\(repaired)[了完]|(?<!be |not )\\b(?:fixed|resolved|gone|now pass|pass now)\\b)",
+        // The rest of the story.
+        "▣[^\\t]*(?:\\ball (?:[0-9]+ )?(?:tests|checks) (?:now )?pass\\b|(?:现在|后)[^,。\\t]*测试(?:已经?|现在|都|全部|均)*通过)"
+    ])
 
     /// It is a condition, a wish, or a question.
-    private static let noSuccess = regex((code + [
-        "\(ifs)\(near)□", "[、或]□|□[、或]", "(?:\\b(?:after|until|make sure|ensure|verify|should|must|need)\\b|确保|保证|直到|需要|应该|希望)\(near)□",
-        "(?:\\b(?:no|not|never|without)\\b|n't\\b|[没沒不未無无])\(near)□", "等(?:到|待)?(?:所有|全部|[0-9 个项])*□",
-        "□(?:了?(?:之|以)?后|的话|时|率|再|才|就| before\\b)", "□\(near)(?:吗|[?？])"
-    ]).joined(separator: "|"), .caseInsensitive)
+    private static let noSuccess = excuse(code + [
+        "\\b([0-9]+)\(outOf)(?!\\1\\b)[0-9]+ ?▣", "\(ifs)\(near)▣", "\\b(?:when|whenever|once|after|on)\\b\(fillers)▣", "[、或]▣|▣[、或]",
+        "\\b(?:(?:until|wait|waiting|await|make sure|ensure|verify|confirm|check that|should|must|need)\\b|(?:goal|expected(?: output)?):)\(near)▣",
+        "(?:识别|认出|确保|保证|直到|需要|应该|希望|预计|计划|即将|准备)\(near)▣",
+        "(?:\\b(?:no|not|never)\\b|n't\\b|[没沒不未無无])\(fillers)▣", "\(none) ?(?:个|项|条)?\(fillers)□", "等(?:到|待)?(?:所有|全部|[0-9 个项])*▣",
+        "▣(?:了?(?:之|以)?后(?!已)|的话|时(?!间)|率|再|才|就|之?前| (?:before|except)\\b)", "▣\(near)(?:吗|[?])",
+        "▣[^\\t]*\\bpotentially fixable\\b"
+    ])
+
+    private static func excuse(_ patterns: [String]) -> NSRegularExpression {
+        regex(patterns.joined(separator: "|").replacingOccurrences(of: "▣", with: "[□■]"), .caseInsensitive)
+    }
 
     /// The lowest line is the newest. Within a line a failure wins, because test
     /// runners print "1 failed, 5 passed".
     private static func latestResult(in text: String) -> PetScene? {
-        // Playwright starts with "1 failed" and its names, and ends with "4 passed (3.2s)".
-        var hasPassed = false
-        for line in text.split(whereSeparator: \.isNewline).reversed() {
-            let line = String(line)
-            guard matches(line, keyword) else { continue }
+        var passed: String?
+        for line in halfWidth(text).split(whereSeparator: \.isNewline).reversed() {
+            var line = String(line)
+            if passed != nil, matches(line, prompt) { break }
+            // Between its two counts, Playwright lists the names of the tests.
+            guard matches(line, keyword), passed == nil || !line.contains(" › ") else { continue }
+            line = misreadZero.stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "0")
             if states(line, breakdown, unless: isCode) || states(line, failure, unless: noFailure) {
-                return hasPassed && !matches(line, failedAlone) ? .success : .debugging
+                guard let passed else { return .debugging }
+                return summaries.contains { matches(passed, $0.end) && matches(line, $0.failed) } ? .debugging : .success
             }
             guard states(line, success, unless: noSuccess) else { continue }
-            if hasPassed || !matches(line, passedAlone) { return .success }
-            hasPassed = true
+            guard passed == nil, summaries.contains(where: { matches(line, $0.end) }) else { return .success }
+            passed = line
         }
-        return hasPassed ? .success : nil
+        return passed == nil ? nil : .success
     }
-    private static let passedAlone = regex("^\\W*[0-9]+ passed(?: \\([0-9.]+m?s\\))?\\s*$")
-    private static let failedAlone = regex("^\\W*[0-9]+ failed\\s*$")
+
+    /// Playwright starts with "1 failed" and its names, and ends with "4 passed (3.2s)". Jest and
+    /// Vitest count the files, some of which may not even load, in the line above the tests.
+    private static let summaries = [
+        (
+            end: regex("\(start)[0-9]+ passed(?: ?\\([0-9.]+(?:ms|[smh])\\))?\(end)"),
+            failed: regex("\(start)[0-9]+ (?:failed\(end)|errors? w(?:as|ere) not a part of)")
+        ),
+        (end: regex("\(start)Tests\\b"), failed: regex("\(start)Test (?:Suites|Files)\\b"))
+    ]
+    /// What is above belongs to another command.
+    private static let prompt = regex("(?<![0-9])[%$❯➜](?:\\s|$)")
+
+    /// The recognizer for Chinese gives English text full-width signs, too.
+    private static func halfWidth(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { sign in
+            (0xFF01...0xFF5E).contains(sign.value) ? Unicode.Scalar(sign.value - 0xFEE0)! : sign
+        }))
+    }
+
+    /// Vision takes a slashed zero for one of these signs as well, or for two in a row. They
+    /// only mean zero next to a tool's words: at the start of a sentence, "•" begins a list.
+    private static let misreadZero: NSRegularExpression = {
+        let sign = "[obdpqe@ø•②]", count = "(?-i:(?:tests? |checks? )?(?:fail(?:ed|ures?|ing)?|errors?)\\b)"
+        return regex([
+            "(?<=[,;(|] {0,8}|\\bwith )\(sign)(?: [)|il])?(?= \(count))", "(?<![0-9.])0 [)|il](?= \(count))",
+            "(?<=\\bfail {1,4}|\\b(?:failed|failures|errors)(?:: {0,8}| ))\(sign)(?=\\s*(?:$|[\\t,;|]))",
+            "(?<=^[^\\w\\t]{0,20}|\\t[^\\w\\t]{0,20})(?:\(sign)(?= (?-i:failures?|errors?), [0-9])|[o@ø②](?= \(count)\\s*(?:$|[\\t,;)\\]])))"
+        ].joined(separator: "|"), .caseInsensitive)
+    }()
 
     /// Whether a line of a window is worth a second look, because its numbers matter. Behind
     /// a Chinese comma, a slashed zero may become the first letter of the next word.
@@ -432,10 +496,11 @@ enum AwarenessClassifier {
     /// True if the line names a result, and nothing around it takes that back.
     private static func states(_ line: String, _ result: NSRegularExpression, unless excuse: NSRegularExpression) -> Bool {
         result.matches(in: line, range: NSRange(line.startIndex..., in: line)).contains { match in
-            let line = (line as NSString).replacingCharacters(in: match.range, with: "□") as NSString
-            let start = max(0, match.range.location - 120), end = min(line.length, match.range.location + 120)
+            let line = line as NSString, hasNumber = line.substring(with: match.range).contains(where: \.isNumber)
+            let marked = line.replacingCharacters(in: match.range, with: hasNumber ? "■" : "□") as NSString
+            let start = max(0, match.range.location - 120), end = min(marked.length, match.range.location + 120)
             return excuse.firstMatch(
-                in: line as String, options: [.withoutAnchoringBounds, .withTransparentBounds],
+                in: marked as String, options: [.withoutAnchoringBounds, .withTransparentBounds],
                 range: NSRange(location: start, length: end - start)
             ) == nil
         }

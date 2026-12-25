@@ -201,10 +201,27 @@ enum AwarenessClassifierTests {
         "未找到模块导致编译失败", "依赖未安装导致构建失败。", "无法连接服务器导致部署失败", "网络不通导致安装失败", "因为没有权限部署失败", "由于没有安装依赖构建失败",
         "安装失败：0x80070005", "部署失败：05:12:33 超时", "构建失败：0.5s 后退出", "测试失败： 06 9нн",
         "解决冲突后编译失败", "没想到报错了", "若干测试失败", "修改后仍有 2 个测试失败", "2 个测试失败，待修复", "还有 2 个错误需要修复", "当前构建失败",
+        // Zero belongs to the count next to it.
+        "5 runs, 5 assertions, 0 failures, 1 errors, 0 skips", "0 examples, 0 failures, 1 error occurred outside of examples", "24 passed, 0 failed, 2 errors",
+        "Passed: 0 | Failed: 1 | Skipped: 0", "Total: 5 Passed: 4 Skipped: 0 Failed: 1", "Errors: 0 Failures: 2", "通过：0 失败：2", "1 failed, 5 passed,",
+        "I'm sorry, the build failed again.", "I've run the suite: 2 tests failed.", "// load the picture\tBuild failed", "echo hi\tBuild failed",
+        "Build completed with errors", "Build completed unsuccessfully in 0:01:23", "构建完成，但有错误", "之前好好的现在构建失败了", "原来是构建失败了",
+        "构建失败 请修复后重试", "2 个测试失败正在修复", "2 个测试失败还没有修好", "因为没有权限部署失败了",
+        "2 of 24 tests failed", "1 of 1 failed (100%)", "0 skipped 1 failed", "0 Warning(s) 2 Error(s)", "no warnings, 2 errors", "There were 2 errors:", "Fail:               1",
+        "5 successes / 0 failures / 1 error / 0 pending", "Build finished with exit code 1", "警告 0 错误 2", "✓ 4 passed ✗ 1 failed", "怎么又构建失败了",
+        // The recognizer for Chinese prints signs in full width.
+        "error：could not compile 'pet' due to 2 previous errors", "fatal：not a git repository （or any of the parent directories）：.git",
+        "Traceback（most recent call last）：", "make： *** ［all］ Error 1", "✖ 5 problems （2 errors， 3 warnings）",
         "20261225 10:12:33 build failed", "After the fix: 2 tests failed", "fix.test.js: 2 tests failed", "Fixing lint... 2 tests failed",
         "I ran it without the flag and the build failed", "I fixed the import. The build failed again.", "After 3 minutes the build failed", "Ran `npm test`: 2 tests failed"
     ]
     private static let successes = [
+        "I've run the suite: all 24 tests passed.", "After the fix all 24 tests pass.", "When I ran it again all 24 tests passed.", "No code was changed and all 24 tests pass",
+        "0 tests failed", "ø tests failed", "[         ø tests failed          ]", "O failures", "# FAIL:  0", "[ FAIL 0 | WARN 0 | SKIP 0 | PASS 5 ]", "24 个测试通过，0 个测试失败",
+        "0 of 24 tests failed", "None of the 24 tests failed", "24/24 tests passed", "PASSED: 5 FAILED: 0", "Passed 5 Failed 0", "Build finished with exit code 0",
+        "All checks have passed", "All tests are passing", "All tests pass", "编译通过了",
+        "2 tests failed because of the time zone; all 24 tests pass now.", "构建失败是因为缺少依赖，补上之后测试全部通过。",
+        "构建成功后已推送", "Build completed in 3.2s", "Build completed with 3 warnings", "4 passed （1.2m）",
         "修复了 2 个失败的测试，现在 24 个测试全部通过。", "不影响旧代码，测试全部通过", "共 24 个用例，全部通过", "构建成功", "构建完成", "已成功生成。", "I fixed the import, and now all 24 tests pass.",
         "No regressions: all 24 tests pass", "All tests passed!", "All checks passed!", "Test Succeeded", "Test Run Successful.", "Compiled successfully!",
         "Successfully built pet-1.0.tar.gz", "** ARCHIVE SUCCEEDED **", "✓ built in 1.20s", "INFO: Build completed successfully, 5 total actions", "[  PASSED  ] 5 tests.",
@@ -216,7 +233,13 @@ enum AwarenessClassifierTests {
         "35572e7 fix: build failed without Xcode", "* 4aefd8b (HEAD -> main, origin/main) test: tests failed in other time zones",
         "[main 02ce31a] fix(ci): tests failed on macOS 14", "HEAD is now at 02ce31a feat: say that all 24 tests passed",
         "    fix: the build failed on macOS 14", "Fixed: 2 tests failed", "修复：构建失败", "fix(网络): 2 个测试失败",
+        "0 tests passed", "Test run with 0 tests passed after 0.001 seconds.", "Waiting for build completed", "Build completed event", "已完成部署文档", "构建完成度 80%",
+        "图片生成完成", "构建完成前不要合并", "预计今晚部署完成", "--max-failures 3",
+        "3/5 tests passed", "0 of 5 tests passed", "Tests passed: 0", "Build success rate 60%", "wait for build complete", "图片生成成功", "已成功生成报告",
+        "There were 3 failed login attempts since the last successful login.", "✓ shows build failed (2 ms)", "ok 1 - says that 2 tests failed",
         // It is repaired, or it did not happen.
+        "没有一个测试失败", "不会再次构建失败", "不再误报构建失败", "没有因此构建失败", "不会因为缺少依赖而构建失败", "免得又构建失败", "不代表测试失败",
+        "2 个测试失败，已修复", "共发现 2 个错误，已全部修复。", "发现 2 个错误并修复。", "删除了 2 个失败的测试", "Found 2 errors, both fixed.", "The 2 failing tests pass now.",
         "2 个错误都已修复。", "2 个失败的测试已经修好。", "修复了 2 个失败的测试", "之前报错了，现在没事了", "没有出现构建失败", "不会导致构建失败", "避免因为缺少依赖导致构建失败",
         "Found 3 errors and fixed them.", "Fixed 2 failing tests", "All 3 failing tests now pass.", "Previously 2 tests failed; they pass now.",
         // Questions, conditions, plans, and lists.
@@ -225,11 +248,13 @@ enum AwarenessClassifierTests {
         "Why the build failed", "Handle the case where the build failed.", "Did all tests pass?", "Have all 24 tests passed?", "Once all 24 tests pass, tag the release",
         "Make sure all 24 tests pass before you commit", "Wait until all 24 tests pass", "Merge only after all tests passed", "确保 24 个测试全部通过再提交",
         "测试通过后合并", "等测试全部通过再发布", "需要测试全部通过才能合并", "测试通过率 60%", "测试都通过了吗？", "测试还没有全部通过", "尚未部署成功",
+        "比如构建失败", "构建失败提醒", "构建失败/部署失败", "Check that all tests passed.", "Goal: all tests passed",
         // Source code and quotations.
         "if (job.status === 'FAILED') {", "return FAILED;", "const STATUS = 'FAILED'", "const counts = { passed: 0, failed: 0 };", "  failed: 0,", "12   errors: 2,",
         "12 errors: list[str] = []", "12 failed += 1", "45 failures.append(line)", "print(\"Build failed\")", "throw new Error(\"Tests failed\")", "  title: '测试全部通过',",
         "echo \"Build succeeded\"", "echo Build failed", "raise ImportError(\"No module named \" + name)", "raise ValueError(f\"{count} tests failed\")", "// All tests passed", "return .debugging // build failed",
-        "(\"Executed 24 tests, with 0 failures\", .success),", "日志里写着“构建失败”，其实没事", "The log says \"Build failed\" now and then"
+        "(\"Executed 24 tests, with 0 failures\", .success),", "日志里写着“构建失败”，其实没事", "它在看到「构建失败」时抱头",
+        "/// Build failed", "<!-- Build failed -->", "#define FAILED 1", "<string>Build failed</string>", "  - name: Notify build failed", "标题：构建失败", "The log says \"Build failed\" now and then"
     ]
 
     private static func buildResults() {
@@ -294,7 +319,16 @@ enum AwarenessClassifierTests {
             ("  error: string;", .coding), ("expect(errors).toEqual([])", .coding), ("let failed = 3", .coding),
             // The newest line decides.
             ("Build failed\n$ make\nBuild succeeded", .success), ("All tests passed\n$ make\nBuild failed", .debugging),
+            ("Test Suites: 1 failed, 5 passed, 6 total\nTests:       24 passed, 24 total", .debugging),
+            ("Test Suites: 6 passed, 6 total\nTests:       24 passed, 24 total", .success),
+            ("✖ 5 problems (2 errors, 3 warnings)\n  0 errors and 3 warnings potentially fixable with the `--fix` option.", .debugging),
+            ("2 tests failed\nI've fixed the import. All 24 tests pass.", .success), ("All tests passed\nI'm sorry, the build failed again.", .debugging),
+            ("Executed 24 tests, with 2 failures (0 unexpected) in 0.1 (0.2) seconds\nTest run with 0 tests passed after 0.001 seconds.", .debugging),
             // Playwright begins its summary with what failed, and ends it with what passed.
+            ("  1 failed\n    [chromium] › pet.spec.ts:3:5 › shows Build failed\n  4 passed （1.2m）", .debugging),
+            ("pet.spec.ts\t  1 failed\nREADME.md\t  4 passed (3.2s)", .debugging),
+            ("  1 error was not a part of any test, see above for details\n  4 passed (3.2s)", .debugging),
+            ("  1 failed\nme@mac pet % npx playwright test\n  1 passed (3.1s)", .success),
             ("  1 failed\n    pet.spec.ts:3:5 › layers\n  4 passed (3.2s)", .debugging), ("Build failed\n$ npm test\n  4 passed (3.2s)", .success),
             ("  1 failed\n    pet.spec.ts:3:5 › layers\n  4 passed (3.2s)\n$ npm test\n  5 passed (3.1s)", .success),
             // Source code and ordinary words are not results.
