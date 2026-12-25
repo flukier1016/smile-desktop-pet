@@ -171,6 +171,10 @@ final class PetController: NSObject, NSMenuItemValidation {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
+        // "今日 4/4" must not survive midnight, even with awareness off.
+        for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(dayChanged), name: name, object: nil)
+        }
 
         awarenessEngine.start()
         showFirstRunCompanionWelcomeIfNeeded()
@@ -194,6 +198,11 @@ final class PetController: NSObject, NSMenuItemValidation {
         }
         idleTimer?.tolerance = 1
         if let idleTimer { RunLoop.main.add(idleTimer, forMode: .common) }
+    }
+
+    /// The system may post this from any thread.
+    @objc private func dayChanged() {
+        DispatchQueue.main.async { [weak self] in self?.updateMenuStates() }
     }
 
     private func after(_ seconds: TimeInterval, _ action: @escaping () -> Void) -> DispatchWorkItem {

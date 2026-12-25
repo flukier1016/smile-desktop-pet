@@ -83,7 +83,7 @@ enum PetControllerTests {
 
     private enum Tag {
         static let quiet = 102, mini = 201, standard = 202, large = 203
-        static let awareness = 301, ocr = 302, pause = 303, fastOCR = 311
+        static let awareness = 301, ocr = 302, pause = 303, fastOCR = 311, companion = 401
     }
 
     static func run(sprite: NSImage) {
@@ -94,6 +94,7 @@ enum PetControllerTests {
         previewCanAlwaysEnd(sprite)
         deniedPermissionLeavesOCROff(sprite)
         walkingFitsAnyScreen(sprite)
+        midnightClearsTheMenu(sprite)
         placement()
     }
 
@@ -210,6 +211,19 @@ enum PetControllerTests {
             host.defaults.double(forKey: "petX"), host.controller.panel.frame.origin.x,
             "The new place must be saved"
         )
+        host.controller.stop()
+    }
+
+    private static func midnightClearsTheMenu(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.choose(Tag.awareness)
+        host.controller.feed()
+        expect(host.title(Tag.companion).hasSuffix("1/4"), "Feeding must show in the menu")
+        // As if the care had been given yesterday.
+        host.defaults.set("2026-01-01", forKey: "companion.dayStamp")
+        NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+        pump()
+        expect(host.title(Tag.companion).hasSuffix("0/4"), "A new day must reach the menu without awareness")
         host.controller.stop()
     }
 

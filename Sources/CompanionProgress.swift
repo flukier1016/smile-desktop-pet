@@ -108,11 +108,12 @@ final class CompanionStore {
     ]
 
     private let defaults: UserDefaults
-    private var calendar: Calendar
+    private let calendar: Calendar
 
+    /// The pet runs for weeks, so the calendar has to follow a new time zone.
     init(
         defaults: UserDefaults = .standard,
-        calendar: Calendar = .current
+        calendar: Calendar = .autoupdatingCurrent
     ) {
         self.defaults = defaults
         self.calendar = calendar
@@ -120,7 +121,7 @@ final class CompanionStore {
 
     func snapshot(at date: Date = Date()) -> CompanionSnapshot {
         rollOverIfNeeded(at: date)
-        return makeSnapshot()
+        return makeSnapshot(at: date)
     }
 
     @discardableResult
@@ -129,7 +130,7 @@ final class CompanionStore {
         at date: Date = Date()
     ) -> CompanionUpdate {
         rollOverIfNeeded(at: date)
-        let before = makeSnapshot()
+        let before = makeSnapshot(at: date)
         var careItems = storedCareItems()
         let isFirstCare = action.careItem.map { !careItems.contains($0) } ?? false
 
@@ -151,16 +152,10 @@ final class CompanionStore {
             updateStreak(at: date)
         }
 
-        defaults.set(
-            defaults.integer(forKey: Key.totalExperience) + awardedExperience,
-            forKey: Key.totalExperience
-        )
-        defaults.set(
-            defaults.integer(forKey: Key.totalInteractions) + 1,
-            forKey: Key.totalInteractions
-        )
+        defaults.set(storedCount(Key.totalExperience) + awardedExperience, forKey: Key.totalExperience)
+        defaults.set(storedCount(Key.totalInteractions) + 1, forKey: Key.totalInteractions)
 
-        let after = makeSnapshot()
+        let after = makeSnapshot(at: date)
         return CompanionUpdate(
             action: action,
             before: before,
@@ -184,8 +179,13 @@ final class CompanionStore {
         return Set(values.compactMap(CompanionCareItem.init(rawValue:)))
     }
 
-    private func makeSnapshot() -> CompanionSnapshot {
-        let totalExperience = defaults.integer(forKey: Key.totalExperience)
+    /// Preferences can be edited by hand, and adding to an absurd number would crash.
+    private func storedCount(_ key: String) -> Int {
+        max(0, min(1_000_000_000, defaults.integer(forKey: key)))
+    }
+
+    private func makeSnapshot(at date: Date) -> CompanionSnapshot {
+        let totalExperience = storedCount(Key.totalExperience)
         let levelIndex = Self.levelThresholds.lastIndex(where: {
             totalExperience >= $0
         }) ?? 0
@@ -204,7 +204,7 @@ final class CompanionStore {
 
         return CompanionSnapshot(
             totalExperience: totalExperience,
-            totalInteractions: defaults.integer(forKey: Key.totalInteractions),
+            totalInteractions: storedCount(Key.totalInteractions),
             level: levelIndex + 1,
             levelTitle: Self.levelTitles[levelIndex],
             levelProgress: max(0, min(1, progress)),
@@ -212,22 +212,29 @@ final class CompanionStore {
             experienceForNextLevel: nextThreshold.map { $0 - currentThreshold },
             completedCareItems: storedCareItems(),
             careGoal: CompanionCareItem.allCases.count,
-            streak: defaults.integer(forKey: Key.streak)
+            streak: currentStreak(at: date)
         )
     }
 
+    /// Completing yesterday keeps the streak alive today; a missed day ends it.
+    private func currentStreak(at date: Date) -> Int {
+        guard let days = daysSinceCompletion(at: date), days <= 1 else { return 0 }
+        return storedCount(Key.streak)
+    }
+
     private func updateStreak(at date: Date) {
-        let previousStreak = defaults.integer(forKey: Key.streak)
-        let newStreak: Int
-        if let lastCompleted = defaults.object(forKey: Key.lastCompletedDay) as? Date,
-           let yesterday = calendar.date(byAdding: .day, value: -1, to: date),
-           calendar.isDate(lastCompleted, inSameDayAs: yesterday) {
-            newStreak = max(1, previousStreak + 1)
-        } else {
-            newStreak = 1
-        }
-        defaults.set(newStreak, forKey: Key.streak)
+        // Flying west repeats a day and setting the clock back leaves the last day in
+        // the future. Neither is a missed day, and neither is a new one.
+        let isNewDay = daysSinceCompletion(at: date) ?? 1 >= 1
+        defaults.set(max(1, currentStreak(at: date) + (isNewDay ? 1 : 0)), forKey: Key.streak)
         defaults.set(date, forKey: Key.lastCompletedDay)
+    }
+
+    private func daysSinceCompletion(at date: Date) -> Int? {
+        guard let last = defaults.object(forKey: Key.lastCompletedDay) as? Date else { return nil }
+        return calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: date)
+        ).day
     }
 
     private func dayStamp(for date: Date) -> String {
