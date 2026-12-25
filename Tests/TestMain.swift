@@ -22,7 +22,9 @@ enum TestMain {
             ("Awareness lifecycle", AwarenessLifecycleTests.run),
             ("OCR scan state", OCRScanStateTests.run),
             ("Companion progress", CompanionProgressTests.run),
-            ("Pet rendering", { PetRenderingTests.run(sprite: sprite, renderDirectory: renderDirectory) })
+            ("Pet rendering", { PetRenderingTests.run(sprite: sprite, renderDirectory: renderDirectory) }),
+            ("Pet controller", { PetControllerTests.run(sprite: sprite) }),
+            ("Control center", ControlCenterTests.run)
         ]
         for suite in suites {
             let (checks, failures) = (TestLog.checks, TestLog.failures.count)

@@ -125,11 +125,12 @@ final class ControlCenterController: NSObject {
         target: nil,
         action: nil
     )
+    private let refreshButton = NSButton()
     private let permissionLabel = NSTextField(
         labelWithString: "默认只读取前台 App 名称"
     )
     private let scaleControl = NSSegmentedControl(
-        labels: ["迷你 60%", "标准 75%", "大只 100%"],
+        labels: PetSize.allCases.map(\.title),
         trackingMode: .selectOne,
         target: nil,
         action: nil
@@ -141,11 +142,17 @@ final class ControlCenterController: NSObject {
         action: nil
     )
 
-    func show(state: ControlCenterState, preferCompanionPage: Bool = false) {
-        if panel == nil {
-            panel = buildPanel()
-        }
+    /// Builds the panel without showing it.
+    @discardableResult
+    func prepare(state: ControlCenterState) -> NSPanel {
+        let panel = self.panel ?? buildPanel()
+        self.panel = panel
         update(state, force: true)
+        return panel
+    }
+
+    func show(state: ControlCenterState, preferCompanionPage: Bool = false) {
+        prepare(state: state)
         if preferCompanionPage {
             pageControl.selectedSegment = 0
             updateVisiblePage()
@@ -169,24 +176,23 @@ final class ControlCenterController: NSObject {
     }
 
     func update(_ state: ControlCenterState, force: Bool = false) {
-        guard panel != nil, force || isVisible, state != lastState else { return }
+        guard panel != nil else { return }
+        // A click has already changed the control. If the app turned the request
+        // down, the state is the same as before and the control must go back.
+        syncControls(with: state)
+        guard force || state != lastState else { return }
         lastState = state
 
         sceneIconLabel.stringValue = state.scene.emoji
         sceneTitleLabel.stringValue = state.scene.title
         sceneDetailLabel.stringValue = "\(state.appName) · \(state.source)"
         statusPillLabel.stringValue = state.isPaused
-            ? "已暂停"
+            ? (state.awarenessEnabled ? "已暂停" : "预览中")
             : (state.awarenessEnabled ? "自动" : "手动")
         sceneCard.setAccessibilityLabel("当前场景")
         sceneCard.setAccessibilityValue(
             "\(state.scene.title)，\(state.appName)，\(state.source)"
         )
-
-        awarenessToggle.state = state.awarenessEnabled ? .on : .off
-        ocrToggle.state = state.ocrEnabled ? .on : .off
-        ocrToggle.isEnabled = state.awarenessEnabled
-        intervalControl.isEnabled = state.awarenessEnabled && state.ocrEnabled
 
         if state.ocrEnabled && state.hasScreenPermission {
             permissionLabel.stringValue = "✓ 当前窗口在本机识别，不保存、不上传"
@@ -220,9 +226,19 @@ final class ControlCenterController: NSObject {
         companionCard.layer?.borderColor = accent.withAlphaComponent(0.30).cgColor
         progressBar.accentColor = accent
 
-        scaleControl.selectedSegment = nearestScaleSegment(state.scale)
-        intervalControl.selectedSegment = nearestIntervalSegment(state.ocrInterval)
         updateCompanion(state.companion)
+    }
+
+    private func syncControls(with state: ControlCenterState) {
+        awarenessToggle.state = state.awarenessEnabled ? .on : .off
+        ocrToggle.state = state.ocrEnabled ? .on : .off
+        ocrToggle.isEnabled = state.awarenessEnabled
+        intervalControl.isEnabled = state.awarenessEnabled && state.ocrEnabled
+        refreshButton.isEnabled = state.awarenessEnabled && !state.isPaused
+        // No segment is selected after fine-tuning to a size between the presets.
+        scaleControl.selectedSegment = PetSize.matching(state.scale)
+            .flatMap(PetSize.allCases.firstIndex(of:)) ?? -1
+        intervalControl.selectedSegment = nearestIntervalSegment(state.ocrInterval)
     }
 
     private func buildPanel() -> NSPanel {
@@ -621,13 +637,11 @@ final class ControlCenterController: NSObject {
     }
 
     private func makeActionRow() -> NSView {
-        let refresh = NSButton(
-            title: "立即识别",
-            target: self,
-            action: #selector(refreshPressed)
-        )
-        refresh.bezelStyle = .rounded
-        refresh.toolTip = "立即重新判断当前场景"
+        refreshButton.title = "立即识别"
+        refreshButton.target = self
+        refreshButton.action = #selector(refreshPressed)
+        refreshButton.bezelStyle = .rounded
+        refreshButton.toolTip = "立即重新判断当前场景"
 
         let bringBack = NSButton(
             title: "叫她回来",
@@ -645,7 +659,7 @@ final class ControlCenterController: NSObject {
         privacy.bezelStyle = .rounded
         privacy.toolTip = "查看权限用途与本地处理方式"
 
-        let stack = NSStackView(views: [refresh, bringBack, privacy])
+        let stack = NSStackView(views: [refreshButton, bringBack, privacy])
         stack.orientation = .horizontal
         stack.distribution = .fillEqually
         stack.spacing = 10
@@ -702,13 +716,6 @@ final class ControlCenterController: NSObject {
             : "每天完成四件小事，连续照顾会点亮火苗。"
     }
 
-    private func nearestScaleSegment(_ scale: CGFloat) -> Int {
-        let values: [CGFloat] = [0.60, 0.74, 1.00]
-        return values.indices.min(by: {
-            abs(values[$0] - scale) < abs(values[$1] - scale)
-        }) ?? 1
-    }
-
     private func nearestIntervalSegment(_ interval: TimeInterval) -> Int {
         let values: [TimeInterval] = [8, 15, 30]
         return values.indices.min(by: {
@@ -735,9 +742,8 @@ final class ControlCenterController: NSObject {
     }
 
     @objc private func scaleChanged(_ sender: NSSegmentedControl) {
-        let values: [CGFloat] = [0.60, 0.74, 1.00]
-        guard values.indices.contains(sender.selectedSegment) else { return }
-        onScaleChanged?(values[sender.selectedSegment])
+        guard PetSize.allCases.indices.contains(sender.selectedSegment) else { return }
+        onScaleChanged?(PetSize.allCases[sender.selectedSegment].scale)
     }
 
     @objc private func intervalChanged(_ sender: NSSegmentedControl) {

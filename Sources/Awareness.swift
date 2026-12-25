@@ -446,6 +446,7 @@ final class AwarenessEngine {
     typealias WindowRecognizer = (pid_t, @escaping (Recognition) -> Void) -> Void
 
     private let permissionCheck: () -> Bool
+    private let permissionRequest: () -> Bool
     private let applicationProvider: () -> NSRunningApplication?
     private let idleTimeProvider: () -> TimeInterval
     private let recognitionOverride: WindowRecognizer?
@@ -479,12 +480,14 @@ final class AwarenessEngine {
         defaults: UserDefaults = .standard,
         applicationProvider: @escaping () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
         permissionCheck: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
+        permissionRequest: @escaping () -> Bool = { CGRequestScreenCaptureAccess() },
         idleTimeProvider: @escaping () -> TimeInterval = { AwarenessEngine.inputIdleSeconds() },
         recognizer: WindowRecognizer? = nil
     ) {
         self.defaults = defaults
         self.applicationProvider = applicationProvider
         self.permissionCheck = permissionCheck
+        self.permissionRequest = permissionRequest
         self.idleTimeProvider = idleTimeProvider
         self.recognitionOverride = recognizer
     }
@@ -547,12 +550,10 @@ final class AwarenessEngine {
     func setEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "awarenessEnabled")
         invalidateOCR()
-        if enabled {
-            pausedUntil = nil
-            manualScene = nil
-            lastScene = .companion
-            lastSceneChange = .distantPast
-        }
+        pausedUntil = nil
+        manualScene = nil
+        lastScene = .companion
+        lastSceneChange = .distantPast
         refreshNow()
     }
 
@@ -578,6 +579,8 @@ final class AwarenessEngine {
     func resumeAutomatic() {
         pausedUntil = nil
         manualScene = nil
+        // A previewed "报错" or "胜利" must not be held like a detected one.
+        lastSceneChange = .distantPast
         invalidateOCR()
         refreshNow()
     }
@@ -592,7 +595,7 @@ final class AwarenessEngine {
     }
 
     func requestScreenCapturePermission() -> Bool {
-        hasScreenCapturePermission = permissionCheck() || CGRequestScreenCaptureAccess()
+        hasScreenCapturePermission = permissionCheck() || permissionRequest()
         return hasScreenCapturePermission
     }
 

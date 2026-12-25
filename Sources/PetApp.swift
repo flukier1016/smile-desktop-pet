@@ -38,35 +38,130 @@ final class PetPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-final class PetController: NSObject {
+/// Everything the controller reaches outside its own objects. Tests replace it, so
+/// they show no window, menu bar item, or alert, play no sound, and leave the
+/// preferences of an installed copy alone.
+struct PetSystem {
+    var defaults = UserDefaults.standard
+    var environment = PetEnvironment()
+    var makeAwareness: (UserDefaults) -> AwarenessEngine = { AwarenessEngine(defaults: $0) }
+    var loadSprite: () -> NSImage? = {
+        Bundle.main.url(forResource: "pet", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    }
+    var makeStatusItem: () -> NSStatusItem? = {
+        NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    }
+    var show: (NSPanel) -> Void = { $0.orderFrontRegardless() }
+    var hide: (NSPanel) -> Void = { $0.orderOut(nil) }
+    var ask: (NSAlert) -> NSApplication.ModalResponse = {
+        NSApp.activate(ignoringOtherApps: true)
+        return $0.runModal()
+    }
+    var playSound: (String) -> Void = {
+        NSSound(contentsOfFile: "/System/Library/Sounds/\($0).aiff", byReference: true)?.play()
+    }
+    /// Runs by wall-clock time. A `Timer` stops while the Mac sleeps, which would
+    /// keep the pet hidden or quiet long after the promised minutes.
+    var schedule: (TimeInterval, DispatchWorkItem) -> Void = {
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + $0, execute: $1)
+    }
+}
+
+enum PetSize: CaseIterable {
+    case mini
+    case standard
+    case large
+
+    static let range: ClosedRange<CGFloat> = 0.55...1.10
+
+    var scale: CGFloat {
+        switch self {
+        case .mini: return 0.60
+        case .standard: return 0.75
+        case .large: return 1.00
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .mini: return "迷你 60%"
+        case .standard: return "标准 75%"
+        case .large: return "大只 100%"
+        }
+    }
+
+    /// The preset in use, or nil after fine-tuning with Option and the scroll wheel.
+    /// Versions before 1.5.0 stored the standard size as 0.74.
+    static func matching(_ scale: CGFloat) -> PetSize? {
+        allCases.first { abs($0.scale - scale) < 0.025 }
+    }
+}
+
+/// Where the pet may stand. A screen can be smaller than the pet; then its left
+/// and bottom edges stay visible.
+enum PetPlacement {
+    static func clamp(_ origin: NSPoint, size: NSSize, in visible: NSRect) -> NSPoint {
+        NSPoint(
+            x: max(visible.minX, min(origin.x, visible.maxX - size.width)),
+            y: max(visible.minY, min(origin.y, visible.maxY - size.height))
+        )
+    }
+
+    static func corner(for size: NSSize, in visible: NSRect) -> NSPoint {
+        clamp(
+            NSPoint(x: visible.maxX - size.width - 24, y: visible.minY + 20),
+            size: size, in: visible
+        )
+    }
+
+    static func stroll(for size: NSSize, in visible: NSRect) -> NSPoint {
+        NSPoint(
+            x: .random(in: visible.minX...max(visible.minX, visible.maxX - size.width)),
+            y: .random(in: visible.minY...max(visible.minY, visible.maxY - size.height))
+        )
+    }
+}
+
+final class PetController: NSObject, NSMenuItemValidation {
+    private let system: PetSystem
+    private var defaults: UserDefaults { system.defaults }
     private let baseWindowSize = NSSize(width: 320, height: 430)
-    private let minimumScale: CGFloat = 0.55
-    private let maximumScale: CGFloat = 1.10
-    private var petScale: CGFloat = {
-        let saved = UserDefaults.standard.double(forKey: "petScale")
-        return saved.isFinite && saved > 0 ? CGFloat(min(1.10, max(0.55, saved))) : 0.74
-    }()
-    private var panel: PetPanel!
-    private var petView: PetView!
-    private var statusItem: NSStatusItem!
+    private var petScale: CGFloat
+    private(set) var panel: PetPanel!
+    private(set) var petView: PetView!
+    private(set) var statusMenu = NSMenu()
+    private var statusItem: NSStatusItem?
     private var idleTimer: Timer?
-    private var hideTimer: Timer?
-    private var quietTimer: Timer?
+    private var hideWork: DispatchWorkItem?
+    private var quietWork: DispatchWorkItem?
     private var quietUntil: Date?
     private var clickThrough = false
-    private var awarenessEngine: AwarenessEngine!
+    private(set) var awarenessEngine: AwarenessEngine!
     private var controlCenter: ControlCenterController?
-    private let companionStore = CompanionStore()
-    private var currentScene: PetScene = .companion
+    private let companionStore: CompanionStore
+    private(set) var currentScene: PetScene = .companion
     private var lastAwarenessSnapshot: AwarenessSnapshot?
 
+    private var isQuiet: Bool { quietUntil.map { $0 > Date() } ?? false }
+
+    init(system: PetSystem = PetSystem()) {
+        self.system = system
+        companionStore = CompanionStore(defaults: system.defaults)
+        let saved = CGFloat(system.defaults.double(forKey: "petScale"))
+        petScale = saved.isFinite && saved > 0
+            ? min(max(saved, PetSize.range.lowerBound), PetSize.range.upperBound)
+            : PetSize.standard.scale
+        super.init()
+    }
+
     func start() {
-        awarenessEngine = AwarenessEngine()
+        awarenessEngine = system.makeAwareness(defaults)
         makePanel()
         makeStatusItem()
         configureAwareness()
         restorePosition()
-        panel.orderFrontRegardless()
+        system.show(panel)
+        petView.refreshActivity()
         petView.showMessage("嗨！戳戳我，或者右键看看～", duration: 5)
         petView.celebrate(symbols: ["✨", "♥︎", "✨"], count: 10)
 
@@ -83,8 +178,8 @@ final class PetController: NSObject {
 
     func stop() {
         idleTimer?.invalidate()
-        hideTimer?.invalidate()
-        quietTimer?.invalidate()
+        hideWork?.cancel()
+        quietWork?.cancel()
         awarenessEngine.stop()
         NotificationCenter.default.removeObserver(self)
     }
@@ -93,12 +188,18 @@ final class PetController: NSObject {
         awarenessEngine.setSuspended(!active)
         idleTimer?.invalidate()
         idleTimer = nil
-        guard active, quietUntil == nil else { return }
+        guard active, !isQuiet else { return }
         idleTimer = Timer(timeInterval: 11, repeats: true) { [weak self] _ in
             self?.idleMoment()
         }
         idleTimer?.tolerance = 1
         if let idleTimer { RunLoop.main.add(idleTimer, forMode: .common) }
+    }
+
+    private func after(_ seconds: TimeInterval, _ action: @escaping () -> Void) -> DispatchWorkItem {
+        let work = DispatchWorkItem(block: action)
+        system.schedule(seconds, work)
+        return work
     }
 
     private func makePanel() {
@@ -120,25 +221,27 @@ final class PetController: NSObject {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .utilityWindow
 
-        guard let imageURL = Bundle.main.url(forResource: "pet", withExtension: "png"),
-              let image = NSImage(contentsOf: imageURL) else {
+        guard let image = system.loadSprite() else {
             let alert = NSAlert()
             alert.messageText = "\(appName)缺少图片资源"
             alert.informativeText = "请重新运行 build.sh。"
-            alert.runModal()
+            _ = system.ask(alert)
             NSApp.terminate(nil)
             return
         }
 
-        petView = PetView(frame: NSRect(origin: .zero, size: windowSize), image: image)
+        petView = PetView(
+            frame: NSRect(origin: .zero, size: windowSize),
+            image: image, environment: system.environment
+        )
         petView.autoresizingMask = [.width, .height]
         petView.controller = self
         panel.contentView = petView
     }
 
     private func makeStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
+        statusItem = system.makeStatusItem()
+        if let button = statusItem?.button {
             button.image = NSImage(
                 systemSymbolName: "face.smiling.inverse",
                 accessibilityDescription: appName
@@ -146,7 +249,7 @@ final class PetController: NSObject {
             button.toolTip = appName
         }
 
-        let menu = NSMenu()
+        let menu = statusMenu
         addMenuItem("✨ 打开控制中心…", action: #selector(showControlCenter), to: menu)
         let companionItem = NSMenuItem(
             title: companionMenuTitle(),
@@ -183,7 +286,7 @@ final class PetController: NSObject {
 
         menu.addItem(.separator())
         addMenuItem("退出肉鱼桌宠", action: #selector(quit), to: menu)
-        statusItem.menu = menu
+        statusItem?.menu = menu
     }
 
     private func addMenuItem(_ title: String, action: Selector, to menu: NSMenu) {
@@ -225,17 +328,12 @@ final class PetController: NSObject {
     private func addSizeSubmenu(to menu: NSMenu) {
         let sizeItem = NSMenuItem(title: "↔️ 调整大小", action: nil, keyEquivalent: "")
         let sizeMenu = NSMenu()
-        let presets: [(String, Selector, Int, CGFloat)] = [
-            ("迷你 60%", #selector(setMiniSize), 201, 0.60),
-            ("标准 75%", #selector(setStandardSize), 202, 0.74),
-            ("大只 100%", #selector(setLargeSize), 203, 1.00)
-        ]
-
-        for preset in presets {
-            let item = NSMenuItem(title: preset.0, action: preset.1, keyEquivalent: "")
+        for (index, size) in PetSize.allCases.enumerated() {
+            let item = NSMenuItem(title: size.title, action: #selector(choosePresetSize(_:)), keyEquivalent: "")
             item.target = self
-            item.tag = preset.2
-            item.state = abs(petScale - preset.3) < 0.025 ? .on : .off
+            item.tag = 201 + index
+            item.representedObject = size
+            item.state = PetSize.matching(petScale) == size ? .on : .off
             sizeMenu.addItem(item)
         }
 
@@ -269,7 +367,6 @@ final class PetController: NSObject {
         ocrItem.target = self
         ocrItem.tag = 302
         ocrItem.state = awarenessEngine.isOCREnabled ? .on : .off
-        ocrItem.isEnabled = awarenessEngine.isEnabled
         awarenessMenu.addItem(ocrItem)
 
         let currentItem = NSMenuItem(
@@ -293,17 +390,13 @@ final class PetController: NSObject {
         awarenessMenu.addItem(.separator())
         addMenuItem("🔎 立即识别一次", action: #selector(refreshAwareness), to: awarenessMenu)
 
-        let pauseTitle = awarenessEngine.isPaused || awarenessEngine.selectedManualScene != nil
-            ? "▶️ 恢复自动切换"
-            : "⏸ 暂停感知 30 分钟"
         let pauseItem = NSMenuItem(
-            title: pauseTitle,
+            title: awarenessPauseTitle(),
             action: #selector(toggleAwarenessPause),
             keyEquivalent: ""
         )
         pauseItem.target = self
         pauseItem.tag = 303
-        pauseItem.isEnabled = awarenessEngine.isEnabled
         awarenessMenu.addItem(pauseItem)
 
         addOCRIntervalSubmenu(to: awarenessMenu)
@@ -364,7 +457,7 @@ final class PetController: NSObject {
     }
 
     func tapped(at point: NSPoint) {
-        guard quietUntil == nil || Date() >= quietUntil! else {
+        guard !isQuiet else {
             petView.showMessage("嘘…我在安静模式里打盹 😴", duration: 2.5)
             return
         }
@@ -386,11 +479,17 @@ final class PetController: NSObject {
                 duration: 3
             )
             petView.bounce()
-            playSound(named: "Pop")
+            system.playSound("Pop")
         }
     }
 
     func doubleTapped() {
+        // The first click of the pair has already answered in quiet mode.
+        guard !isQuiet else { return }
+        celebrate()
+    }
+
+    @objc private func celebrate() {
         let update = recordCompanion(.celebrate)
         showInteractionMessage(
             "快乐加载到 100%！",
@@ -398,12 +497,12 @@ final class PetController: NSObject {
             duration: 3
         )
         petView.party()
-        playSound(named: "Glass")
+        system.playSound("Glass")
     }
 
     func savePosition() {
-        UserDefaults.standard.set(panel.frame.origin.x, forKey: "petX")
-        UserDefaults.standard.set(panel.frame.origin.y, forKey: "petY")
+        defaults.set(panel.frame.origin.x, forKey: "petX")
+        defaults.set(panel.frame.origin.y, forKey: "petY")
     }
 
     func adjustScale(by scrollDelta: CGFloat) {
@@ -412,20 +511,13 @@ final class PetController: NSObject {
         applyScale(petScale + step)
     }
 
-    @objc private func setMiniSize() {
-        applyScale(0.60)
-    }
-
-    @objc private func setStandardSize() {
-        applyScale(0.74)
-    }
-
-    @objc private func setLargeSize() {
-        applyScale(1.00)
+    @objc private func choosePresetSize(_ sender: NSMenuItem) {
+        guard let size = sender.representedObject as? PetSize else { return }
+        applyScale(size.scale)
     }
 
     private func applyScale(_ requestedScale: CGFloat) {
-        let newScale = min(max(requestedScale, minimumScale), maximumScale)
+        let newScale = min(max(requestedScale, PetSize.range.lowerBound), PetSize.range.upperBound)
         guard abs(newScale - petScale) > 0.001 else { return }
 
         let oldFrame = panel.frame
@@ -436,7 +528,7 @@ final class PetController: NSObject {
             y: oldFrame.midY - newSize.height / 2
         )
         panel.setFrame(NSRect(origin: newOrigin, size: newSize), display: true)
-        UserDefaults.standard.set(Double(newScale), forKey: "petScale")
+        defaults.set(Double(newScale), forKey: "petScale")
         constrainToVisibleScreen()
         updateMenuStates()
         petView.showMessage("现在是 \(Int(round(newScale * 100)))% 大小～", duration: 1.6)
@@ -463,15 +555,18 @@ final class PetController: NSObject {
         }
     }
 
-    private func applyScene(_ scene: PetScene, snapshot: AwarenessSnapshot?) {
-        guard currentScene != scene else { return }
+    private func setScene(_ scene: PetScene) {
         currentScene = scene
         petView.setScene(scene)
-        statusItem.button?.toolTip = "\(appName) · \(scene.title)"
+        statusItem?.button?.toolTip = "\(appName) · \(scene.title)"
         updateMenuStates()
+    }
 
-        guard quietUntil == nil || Date() >= quietUntil! else { return }
-        panel.orderFrontRegardless()
+    private func applyScene(_ scene: PetScene, snapshot: AwarenessSnapshot?) {
+        guard currentScene != scene else { return }
+        setScene(scene)
+
+        guard !isQuiet else { return }
         petView.showMessage(scene.arrivalPhrases.randomElement()!, duration: 4.5)
         switch scene.motion {
         case .panic:
@@ -488,8 +583,33 @@ final class PetController: NSObject {
         }
     }
 
+    private var isAwarenessOverridden: Bool {
+        awarenessEngine.isPaused || awarenessEngine.selectedManualScene != nil
+    }
+
+    private func awarenessPauseTitle() -> String {
+        guard isAwarenessOverridden else { return "⏸ 暂停感知 30 分钟" }
+        return awarenessEngine.isEnabled ? "▶️ 恢复自动切换" : "▶️ 结束预览"
+    }
+
+    /// Menus enable their items automatically, so setting `isEnabled` has no effect.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(toggleScreenOCR(_:)):
+            return awarenessEngine.isEnabled
+        case #selector(setOCRIntervalFast), #selector(setOCRIntervalBalanced), #selector(setOCRIntervalGentle):
+            return awarenessEngine.isEnabled && awarenessEngine.isOCREnabled
+        case #selector(refreshAwareness):
+            return awarenessEngine.isEnabled && !isAwarenessOverridden
+        case #selector(toggleAwarenessPause):
+            return awarenessEngine.isEnabled || isAwarenessOverridden
+        default:
+            return true
+        }
+    }
+
     private func awarenessSourceMenuTitle() -> String {
-        guard awarenessEngine != nil else { return "来源：尚未识别" }
+        guard awarenessEngine.isEnabled else { return "来源：自动感知已关闭" }
         if awarenessEngine.isOCREnabled && !awarenessEngine.hasScreenCapturePermission {
             return "来源：OCR 等待屏幕权限"
         }
@@ -513,8 +633,8 @@ final class PetController: NSObject {
         if enabled {
             petView.showMessage("自动感知启动，我会看场景变状态～", duration: 4)
         } else {
-            currentScene = .companion
-            petView.setScene(.companion)
+            lastAwarenessSnapshot = nil
+            setScene(.companion)
             petView.showMessage("自动感知已关闭，我只负责陪你。", duration: 4)
         }
         updateMenuStates()
@@ -590,7 +710,7 @@ final class PetController: NSObject {
                 self?.takeAWalk()
             }
             controller.onCelebrate = { [weak self] in
-                self?.doubleTapped()
+                self?.celebrate()
             }
             controlCenter = controller
         }
@@ -604,9 +724,11 @@ final class PetController: NSObject {
         let snapshot = lastAwarenessSnapshot
         let foregroundApp = snapshot.flatMap {
             $0.appName.isEmpty ? nil : $0.appName
-        } ?? "等待识别"
+        } ?? (awarenessEngine.isEnabled ? "等待识别" : "自动感知已关闭")
         let source: String
-        if awarenessEngine.isOCREnabled && !awarenessEngine.hasScreenCapturePermission {
+        if !awarenessEngine.isEnabled {
+            source = "不读取前台 App"
+        } else if awarenessEngine.isOCREnabled && !awarenessEngine.hasScreenCapturePermission {
             source = "OCR 等待权限"
         } else if let snapshot {
             source = snapshot.sourceLabel
@@ -620,7 +742,7 @@ final class PetController: NSObject {
             awarenessEnabled: awarenessEngine.isEnabled,
             ocrEnabled: awarenessEngine.isOCREnabled,
             hasScreenPermission: awarenessEngine.hasScreenCapturePermission,
-            isPaused: awarenessEngine.isPaused || awarenessEngine.selectedManualScene != nil,
+            isPaused: isAwarenessOverridden,
             scale: petScale,
             ocrInterval: awarenessEngine.ocrInterval,
             companion: companionStore.snapshot()
@@ -628,7 +750,6 @@ final class PetController: NSObject {
     }
 
     private func showFirstRunCompanionWelcomeIfNeeded() {
-        let defaults = UserDefaults.standard
         let key = "didShowCompanionWelcomeV140"
         guard !defaults.bool(forKey: key) else { return }
         defaults.set(true, forKey: key)
@@ -649,9 +770,14 @@ final class PetController: NSObject {
     }
 
     @objc private func toggleAwarenessPause() {
-        if awarenessEngine.isPaused || awarenessEngine.selectedManualScene != nil {
+        if isAwarenessOverridden {
             awarenessEngine.resumeAutomatic()
-            petView.showMessage("自动切换恢复啦！", duration: 3)
+            if awarenessEngine.isEnabled {
+                petView.showMessage("自动切换恢复啦！", duration: 3)
+            } else {
+                setScene(.companion)
+                petView.showMessage("预览结束，我继续陪着你。", duration: 3)
+            }
         } else {
             awarenessEngine.pause(for: 30 * 60)
             petView.showMessage("暂停感知 30 分钟，当前状态先不动。", duration: 4)
@@ -682,6 +808,7 @@ final class PetController: NSObject {
               let scene = PetScene(rawValue: rawValue) else {
             return
         }
+        endHiding()
         awarenessEngine.preview(scene)
         updateMenuStates()
     }
@@ -698,8 +825,7 @@ final class PetController: NSObject {
         """
         alert.addButton(withTitle: "知道了")
         alert.addButton(withTitle: "打开屏幕权限设置")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn {
+        if system.ask(alert) == .alertSecondButtonReturn {
             openScreenPermissionSettings()
         }
     }
@@ -714,8 +840,7 @@ final class PetController: NSObject {
         """
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "暂不开启")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
+        if system.ask(alert) == .alertFirstButtonReturn {
             openScreenPermissionSettings()
         }
     }
@@ -728,13 +853,7 @@ final class PetController: NSObject {
     }
 
     @objc private func idleMoment() {
-        if let quietUntil, Date() >= quietUntil {
-            self.quietUntil = nil
-            updateMenuStates()
-        }
-        guard panel.isVisible, !clickThrough, quietUntil == nil else {
-            return
-        }
+        guard petView.isActive, !clickThrough, !isQuiet else { return }
         petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4)
         if Int.random(in: 0...2) == 0 {
             petView.bounce()
@@ -756,7 +875,7 @@ final class PetController: NSObject {
             duration: 3.6
         )
         petView.patReaction()
-        playSound(named: "Pop")
+        system.playSound("Pop")
     }
 
     @objc func feed() {
@@ -769,7 +888,7 @@ final class PetController: NSObject {
             duration: 3.8
         )
         petView.feed(with: food)
-        playSound(named: "Tink")
+        system.playSound("Tink")
     }
 
     @objc func praise() {
@@ -801,24 +920,23 @@ final class PetController: NSObject {
 
     @objc func takeAWalk() {
         guard let screen = panel.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
-        let targetX = CGFloat.random(
-            in: visible.minX...(visible.maxX - panel.frame.width)
-        )
-        let targetY = CGFloat.random(
-            in: visible.minY...(visible.maxY - panel.frame.height)
-        )
+        let target = PetPlacement.stroll(for: panel.frame.size, in: screen.visibleFrame)
         let update = recordCompanion(.walk)
         showInteractionMessage(
             "出发！换个地方摸鱼～",
             update: update,
             duration: 3.5
         )
+        guard !system.environment.reducesMotion() else {
+            panel.setFrameOrigin(target)
+            savePosition()
+            return
+        }
         petView.walking = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 1.4
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrameOrigin(NSPoint(x: targetX, y: targetY))
+            panel.animator().setFrameOrigin(target)
         } completionHandler: { [weak self] in
             self?.petView.walking = false
             self?.savePosition()
@@ -827,6 +945,7 @@ final class PetController: NSObject {
 
     @discardableResult
     private func recordCompanion(_ action: CompanionAction) -> CompanionUpdate {
+        endHiding()
         let update = companionStore.record(action)
         updateMenuStates()
         return update
@@ -861,38 +980,50 @@ final class PetController: NSObject {
     }
 
     @objc func hideForFiveMinutes() {
-        hideTimer?.invalidate()
-        panel.orderOut(nil)
+        hideWork?.cancel()
+        system.hide(panel)
         petView.refreshActivity()
-        hideTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
-            self?.bringBack()
+        hideWork = after(300) { [weak self] in
+            guard let self else { return }
+            self.endHiding()
+            self.petView.showMessage("我回来啦！", duration: 3)
+            self.petView.bounce()
         }
     }
 
+    /// Ends "躲 5 分钟" and puts the pet back where it was.
+    private func endHiding() {
+        guard let work = hideWork else { return }
+        work.cancel()
+        hideWork = nil
+        constrainToVisibleScreen()
+        showPet()
+    }
+
+    private func showPet() {
+        system.show(panel)
+        petView.refreshActivity()
+    }
+
     @objc func bringBack() {
-        hideTimer?.invalidate()
-        hideTimer = nil
+        hideWork?.cancel()
+        hideWork = nil
         let mouseLocation = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: {
             NSMouseInRect(mouseLocation, $0.frame, false)
         }) ?? NSScreen.main
         if let visible = targetScreen?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(
-                x: visible.maxX - panel.frame.width - 24,
-                y: visible.minY + 20
-            ))
+            panel.setFrameOrigin(PetPlacement.corner(for: panel.frame.size, in: visible))
             savePosition()
-        } else {
-            constrainToVisibleScreen()
         }
-        panel.orderFrontRegardless()
-        petView.refreshActivity()
+        showPet()
         petView.showMessage("我回来啦！", duration: 3)
         petView.bounce()
     }
 
     @objc func saySomething() {
-        panel.orderFrontRegardless()
+        endHiding()
+        showPet()
         petView.showMessage(currentScene.idlePhrases.randomElement()!, duration: 4)
         petView.wiggle()
     }
@@ -904,51 +1035,45 @@ final class PetController: NSObject {
         if clickThrough {
             petView.showMessage("穿透模式开启，从菜单栏把我叫回来～", duration: 4)
         } else {
-            panel.orderFrontRegardless()
             petView.showMessage("又可以戳我啦！", duration: 3)
         }
     }
 
     @objc private func toggleQuiet(_ sender: NSMenuItem) {
-        quietTimer?.invalidate()
-        quietTimer = nil
-        if let quietUntil, quietUntil > Date() {
-            self.quietUntil = nil
-            panel.orderFrontRegardless()
+        if isQuiet {
+            endQuiet()
             petView.showMessage("睡醒啦！继续营业～", duration: 3)
         } else {
             quietUntil = Date().addingTimeInterval(600)
+            quietWork = after(600) { [weak self] in self?.endQuiet() }
+            petView.isQuiet = true
+            updateBackgroundActivity(petView.isActive)
+            updateMenuStates()
             petView.showMessage("安静模式开启，十分钟后见～", duration: 4)
-            quietTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: false) { [weak self] _ in
-                guard let self else { return }
-                self.quietUntil = nil
-                self.petView.isQuiet = false
-                self.updateBackgroundActivity(self.petView.isActive)
-                self.updateMenuStates()
-            }
         }
-        petView.isQuiet = quietUntil != nil
+    }
+
+    private func endQuiet() {
+        quietWork?.cancel()
+        quietWork = nil
+        quietUntil = nil
+        petView.isQuiet = false
         updateBackgroundActivity(petView.isActive)
         updateMenuStates()
     }
 
     private func updateMenuStates() {
-        guard let menu = statusItem.menu else { return }
+        let menu = statusMenu
         findMenuItem(tag: 101, in: menu)?.state = clickThrough ? .on : .off
-        let isQuiet = quietUntil.map { $0 > Date() } ?? false
         findMenuItem(tag: 102, in: menu)?.state = isQuiet ? .on : .off
-        findMenuItem(tag: 201, in: menu)?.state = abs(petScale - 0.60) < 0.025 ? .on : .off
-        findMenuItem(tag: 202, in: menu)?.state = abs(petScale - 0.74) < 0.025 ? .on : .off
-        findMenuItem(tag: 203, in: menu)?.state = abs(petScale - 1.00) < 0.025 ? .on : .off
+        for (index, size) in PetSize.allCases.enumerated() {
+            findMenuItem(tag: 201 + index, in: menu)?.state = PetSize.matching(petScale) == size ? .on : .off
+        }
         findMenuItem(tag: 301, in: menu)?.state = awarenessEngine.isEnabled ? .on : .off
         findMenuItem(tag: 302, in: menu)?.state = awarenessEngine.isOCREnabled ? .on : .off
-        findMenuItem(tag: 302, in: menu)?.isEnabled = awarenessEngine.isEnabled
         findMenuItem(tag: 305, in: menu)?.title = "当前：\(currentScene.emoji) \(currentScene.title)"
         findMenuItem(tag: 306, in: menu)?.title = awarenessSourceMenuTitle()
-        let isOverridden = awarenessEngine.isPaused || awarenessEngine.selectedManualScene != nil
-        findMenuItem(tag: 303, in: menu)?.title = isOverridden
-            ? "▶️ 恢复自动切换"
-            : "⏸ 暂停感知 30 分钟"
+        findMenuItem(tag: 303, in: menu)?.title = awarenessPauseTitle()
         findMenuItem(tag: 311, in: menu)?.state = abs(awarenessEngine.ocrInterval - 8) < 0.5 ? .on : .off
         findMenuItem(tag: 312, in: menu)?.state = abs(awarenessEngine.ocrInterval - 15) < 0.5 ? .on : .off
         findMenuItem(tag: 313, in: menu)?.state = abs(awarenessEngine.ocrInterval - 30) < 0.5 ? .on : .off
@@ -982,7 +1107,6 @@ final class PetController: NSObject {
     private func restorePosition() {
         guard let screen = NSScreen.main else { return }
         let visible = screen.visibleFrame
-        let defaults = UserDefaults.standard
         let hasSavedPosition = defaults.object(forKey: "petX") != nil
         let origin: NSPoint
 
@@ -992,10 +1116,7 @@ final class PetController: NSObject {
                 y: defaults.double(forKey: "petY")
             )
         } else {
-            origin = NSPoint(
-                x: visible.maxX - panel.frame.width - 24,
-                y: visible.minY + 20
-            )
+            origin = PetPlacement.corner(for: panel.frame.size, in: visible)
         }
         panel.setFrameOrigin(origin)
         constrainToVisibleScreen()
@@ -1004,15 +1125,7 @@ final class PetController: NSObject {
     private func constrainToVisibleScreen() {
         let screen = panel.screen ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        var origin = panel.frame.origin
-        origin.x = min(max(origin.x, visible.minX), visible.maxX - panel.frame.width)
-        origin.y = min(max(origin.y, visible.minY), visible.maxY - panel.frame.height)
-        panel.setFrameOrigin(origin)
+        panel.setFrameOrigin(PetPlacement.clamp(panel.frame.origin, size: panel.frame.size, in: visible))
         savePosition()
-    }
-
-    private func playSound(named name: String) {
-        let path = "/System/Library/Sounds/\(name).aiff"
-        NSSound(contentsOfFile: path, byReference: true)?.play()
     }
 }

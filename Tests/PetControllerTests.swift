@@ -1,0 +1,232 @@
+import AppKit
+
+/// Drives the real controller through its menu. `PetSystem` keeps the panel, the
+/// menu bar item, alerts, sounds, and preferences away from the person's Mac.
+enum PetControllerTests {
+    /// The closures keep the host alive on purpose; the process ends right after.
+    private final class Host {
+        let defaults = InMemoryDefaults()
+        var visible = false
+        var showsImmediately = true
+        var reducesMotion = false
+        var permission = false
+        var sounds: [String] = []
+        var alerts: [String] = []
+        var scheduled: [(delay: TimeInterval, work: DispatchWorkItem)] = []
+        private(set) var controller: PetController!
+
+        init(sprite: NSImage, configure: (Host) -> Void = { _ in }) {
+            defaults.set(true, forKey: "didShowCompanionWelcomeV140")
+            configure(self)
+            controller = PetController(system: PetSystem(
+                defaults: defaults,
+                environment: PetEnvironment(
+                    isVisible: { _ in self.visible },
+                    reducesMotion: { self.reducesMotion },
+                    isLowPower: { false }
+                ),
+                makeAwareness: { defaults in
+                    AwarenessEngine(
+                        defaults: defaults, applicationProvider: { nil },
+                        permissionCheck: { self.permission },
+                        permissionRequest: { self.permission },
+                        idleTimeProvider: { 1 }, recognizer: { _, done in done(("", "")) }
+                    )
+                },
+                loadSprite: { sprite },
+                makeStatusItem: { nil },
+                show: { _ in if self.showsImmediately { self.visible = true } },
+                hide: { _ in self.visible = false },
+                ask: { alert in
+                    self.alerts.append(alert.messageText)
+                    return .alertSecondButtonReturn
+                },
+                playSound: { self.sounds.append($0) },
+                schedule: { self.scheduled.append(($0, $1)) }
+            ))
+            controller.start()
+        }
+
+        var experience: Int { defaults.integer(forKey: "companion.totalExperience") }
+
+        var particles: Int {
+            let stage = controller.petView.layer!.sublayers!.first { $0.name == "stage" }!
+            return stage.sublayers!.first { $0.name == "particles" }!.sublayers?.count ?? 0
+        }
+
+        func item(where matches: (NSMenuItem) -> Bool, in menu: NSMenu? = nil) -> (NSMenu, NSMenuItem)? {
+            let menu = menu ?? controller.statusMenu
+            for item in menu.items {
+                if matches(item) { return (menu, item) }
+                if let submenu = item.submenu, let found = self.item(where: matches, in: submenu) { return found }
+            }
+            return nil
+        }
+
+        /// What the person sees: AppKit validates the menu before it opens.
+        func isEnabled(_ tag: Int) -> Bool {
+            let (menu, item) = self.item(where: { $0.tag == tag })!
+            menu.update()
+            return item.isEnabled
+        }
+
+        func title(_ tag: Int) -> String { item(where: { $0.tag == tag })!.1.title }
+        func isOn(_ tag: Int) -> Bool { item(where: { $0.tag == tag })!.1.state == .on }
+
+        func choose(_ tag: Int) { choose { $0.tag == tag } }
+        func choose(where matches: (NSMenuItem) -> Bool) {
+            let (menu, item) = self.item(where: matches)!
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        func preview(_ scene: PetScene) { choose { $0.representedObject as? String == scene.rawValue } }
+    }
+
+    private enum Tag {
+        static let quiet = 102, mini = 201, standard = 202, large = 203
+        static let awareness = 301, ocr = 302, pause = 303, fastOCR = 311
+    }
+
+    static func run(sprite: NSImage) {
+        greetingSurvivesASlowWindow(sprite)
+        sizesMatchTheirLabels(sprite)
+        hidingKeepsThePlace(sprite)
+        quietModeIgnoresClicks(sprite)
+        previewCanAlwaysEnd(sprite)
+        deniedPermissionLeavesOCROff(sprite)
+        walkingFitsAnyScreen(sprite)
+        placement()
+    }
+
+    private static func greetingSurvivesASlowWindow(_ sprite: NSImage) {
+        let host = Host(sprite: sprite) { $0.showsImmediately = false }
+        expectEqual(host.particles, 0, "Nothing may play before the window is visible")
+        host.visible = true
+        host.controller.petView.refreshActivity()
+        expectEqual(host.particles, 10, "The launch greeting must play once the window is visible")
+        host.controller.stop()
+    }
+
+    private static func sizesMatchTheirLabels(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        expectEqual(host.controller.panel.frame.size, NSSize(width: 240, height: 323), "The default size is 75%")
+        expect(host.isOn(Tag.standard), "75% must be checked by default")
+        host.choose(Tag.large)
+        expectEqual(host.controller.panel.frame.size, NSSize(width: 320, height: 430), "100%")
+        expectEqual(host.defaults.double(forKey: "petScale"), 1, "The size must be saved")
+        host.controller.adjustScale(by: -10)
+        expect(![Tag.mini, Tag.standard, Tag.large].contains(where: host.isOn), "A size in between is no preset")
+        host.controller.stop()
+
+        let upgraded = Host(sprite: sprite) { $0.defaults.set(0.74, forKey: "petScale") }
+        expect(upgraded.isOn(Tag.standard), "The standard size saved by 1.4.1 must still count as standard")
+        upgraded.controller.stop()
+        let broken = Host(sprite: sprite) { $0.defaults.set(Double.infinity, forKey: "petScale") }
+        expect(broken.isOn(Tag.standard), "An unusable saved size must fall back to the standard size")
+        broken.controller.stop()
+    }
+
+    private static func hidingKeepsThePlace(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let place = NSPoint(x: visible.minX + 40, y: visible.minY + 60)
+        host.controller.panel.setFrameOrigin(place)
+        host.controller.savePosition()
+
+        host.controller.hideForFiveMinutes()
+        expect(!host.visible && !host.controller.petView.isActive, "The pet must hide")
+        expectEqual(host.scheduled.last?.delay, 300, "The pet must come back after five minutes")
+        host.scheduled.last?.work.perform()
+        expect(host.visible, "The pet must return by itself")
+        expectEqual(host.controller.panel.frame.origin, place, "The pet must return to where it was")
+        expectEqual(host.defaults.double(forKey: "petX"), place.x, "Hiding must not overwrite the saved place")
+
+        host.controller.hideForFiveMinutes()
+        host.controller.feed()
+        expect(host.visible, "Feeding the pet from a menu must bring it back")
+        expect(host.scheduled.last!.work.isCancelled, "An early return must cancel the timer")
+        host.controller.hideForFiveMinutes()
+        host.preview(.meeting)
+        expect(host.visible, "A preview must be visible")
+        host.controller.stop()
+    }
+
+    private static func quietModeIgnoresClicks(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.choose(Tag.quiet)
+        expect(host.isOn(Tag.quiet), "Quiet mode must be checked")
+        host.controller.tapped(at: NSPoint(x: 160, y: 300))
+        host.controller.doubleTapped()
+        expectEqual(host.experience, 0, "Clicks in quiet mode must not count")
+        expectEqual(host.sounds, [], "Quiet mode must be silent")
+        expectEqual(host.scheduled.last?.delay, 600, "Quiet mode must last ten minutes")
+        host.scheduled.last?.work.perform()
+        expect(!host.isOn(Tag.quiet), "Quiet mode must end by itself")
+        host.controller.doubleTapped()
+        expect(host.experience > 0 && host.sounds == ["Glass"], "Clicks must count again after quiet mode")
+        host.controller.stop()
+    }
+
+    private static func previewCanAlwaysEnd(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.preview(.debugging)
+        expectEqual(host.controller.currentScene, .debugging, "Preview")
+        host.choose(Tag.pause)
+        expect(host.controller.currentScene != .debugging, "Ending a preview must return to the detected scene at once")
+
+        host.preview(.meeting)
+        host.choose(Tag.awareness)
+        expectEqual(host.controller.currentScene, .companion, "Turning awareness off must end a preview")
+        expectEqual(host.title(Tag.pause), "⏸ 暂停感知 30 分钟", "Nothing is left to resume")
+        expect(!host.isEnabled(Tag.pause), "There is nothing to pause while awareness is off")
+        expect(!host.isEnabled(Tag.ocr) && !host.isEnabled(Tag.fastOCR), "OCR needs awareness")
+
+        host.preview(.jailWork)
+        expectEqual(host.controller.currentScene, .jailWork, "A preview must work without awareness")
+        expect(host.isEnabled(Tag.pause), "A preview without awareness must be possible to end")
+        expectEqual(host.title(Tag.pause), "▶️ 结束预览", "The item must say what it does")
+        host.choose(Tag.pause)
+        expectEqual(host.controller.currentScene, .companion, "Ending the preview must restore the companion")
+        host.choose(Tag.awareness)
+        expect(host.isEnabled(Tag.ocr) && host.isEnabled(Tag.pause), "Awareness must bring its items back")
+        host.controller.stop()
+    }
+
+    private static func deniedPermissionLeavesOCROff(_ sprite: NSImage) {
+        let host = Host(sprite: sprite)
+        host.choose(Tag.ocr)
+        expectEqual(host.alerts, ["需要屏幕录制权限"], "A denied permission must be explained")
+        expect(!host.controller.awarenessEngine.isOCREnabled && !host.isOn(Tag.ocr), "OCR must stay off without permission")
+        host.permission = true
+        host.choose(Tag.ocr)
+        expect(host.controller.awarenessEngine.isOCREnabled && host.isEnabled(Tag.fastOCR), "OCR must turn on with permission")
+        host.controller.stop()
+    }
+
+    private static func walkingFitsAnyScreen(_ sprite: NSImage) {
+        let host = Host(sprite: sprite) { $0.reducesMotion = true }
+        host.controller.takeAWalk()
+        expect(!host.controller.petView.walking, "Reduce Motion must move the pet without a walking animation")
+        expectEqual(
+            host.defaults.double(forKey: "petX"), host.controller.panel.frame.origin.x,
+            "The new place must be saved"
+        )
+        host.controller.stop()
+    }
+
+    private static func placement() {
+        let pet = NSSize(width: 320, height: 430)
+        let desk = NSRect(x: -1440, y: 25, width: 1440, height: 875)
+        expectEqual(PetPlacement.corner(for: pet, in: desk), NSPoint(x: -344, y: 45), "Corner of a second screen")
+        expectEqual(
+            PetPlacement.clamp(NSPoint(x: 5000, y: -900), size: pet, in: desk),
+            NSPoint(x: -320, y: 25), "A place on a missing screen"
+        )
+        let tiny = NSRect(x: 0, y: 0, width: 300, height: 200)
+        expectEqual(PetPlacement.clamp(NSPoint(x: 50, y: 50), size: pet, in: tiny), .zero, "A screen smaller than the pet")
+        for _ in 0..<50 {
+            expectEqual(PetPlacement.stroll(for: pet, in: tiny), .zero, "A walk on a tiny screen")
+            let step = PetPlacement.stroll(for: pet, in: desk)
+            expectEqual(PetPlacement.clamp(step, size: pet, in: desk), step, "A walk must stay on the screen")
+        }
+    }
+}

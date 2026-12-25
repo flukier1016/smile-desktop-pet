@@ -166,7 +166,7 @@ enum PetRenderingTests {
     private static func renderAllScenes(_ pet: PetView, panel: NSPanel, to directory: URL) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            for scale in [CGFloat(0.60), 0.74, 1.0] {
+            for scale in PetSize.allCases.map(\.scale) {
                 panel.setContentSize(NSSize(width: round(320 * scale), height: round(430 * scale)))
                 pet.needsLayout = true
                 pet.layoutSubtreeIfNeeded()
