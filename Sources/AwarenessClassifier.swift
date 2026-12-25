@@ -41,10 +41,10 @@ enum AwarenessClassifier {
         var scene = known?.scene ?? .companion
         switch known?.scene {
         case .coding:
-            scene = latestResult(in: "\(title)\n\(ocrText.lowercased())") ?? scene
+            scene = latestResult(in: "\(windowTitle)\n\(ocrText)") ?? scene
         case .writing where known?.opensEveryDocument == true:
             scene = documents.first { $0.words.last(in: "\(title)\n\(normalized(appName))") != nil }?.scene ?? scene
-        case .messaging where meetingWindow.last(in: title) != nil:
+        case .messaging where callWindow.last(in: title) != nil:
             scene = .meeting
         case .browsing, nil:
             scene = page(title: title, appName: normalized(appName), text: ocrText.lowercased()) ?? scene
@@ -233,7 +233,7 @@ enum AwarenessClassifier {
             "arxiv.org", "scholar.google.com", "semanticscholar.org", "researchgate.net", "jstor.org", "ssrn.com",
             "pubmed.ncbi.nlm.nih.gov", "cnki.net", "wanfangdata.com.cn"
         ]),
-        (.email, Words("gmail", "- outlook", "qq邮箱", "网易邮箱"),
+        (.email, Words("gmail", "- outlook$", "qq邮箱", "网易邮箱"),
          ["mail.google.com", "outlook.live.com", "outlook.office.com", "mail.qq.com", "mail.163.com"]),
         (.meeting, Words("google meet", "zoom meeting", "腾讯会议", "飞书会议", "钉钉会议", "webex", "microsoft teams"),
          ["meet.google.com", "teams.microsoft.com"]),
@@ -251,7 +251,7 @@ enum AwarenessClassifier {
 
     /// Weaker than a site, so these only count in a title.
     private static let topics: [(scene: PetScene, words: Words)] = [
-        (.meeting, Words("会议中")),
+        (.meeting, Words("会议中", whole: true)),
         (.finance, Words("行情", "market data")),
         (.shopping, Words("购物车", "shopping cart")),
         (.email, Words("收件箱", "inbox")),
@@ -264,7 +264,8 @@ enum AwarenessClassifier {
         (.reading, Words(".pdf", ".epub", "电子书", "阅读器"))
     ]
 
-    private static let meetingWindow = Words("飞书会议", "钉钉会议", "会议中", "视频会议")
+    /// The call itself, not a chat that is called "公司视频会议通知群".
+    private static let callWindow = Words("飞书会议", "钉钉会议", "会议中", "视频会议", whole: true)
 
     private static func page(title: String, appName: String, text: String) -> PetScene? {
         // A page names its site last: "How to write a research paper - YouTube".
@@ -273,8 +274,7 @@ enum AwarenessClassifier {
             let found = sites.compactMap { site in site.words.last(in: candidate).map { (site.scene, $0) } }
             if let site = found.max(by: { $0.1 < $1.1 }) { return site.0 }
         }
-        // The address bar comes before the page, and links further down prove nothing.
-        if let host = firstHost(in: text) {
+        if let host = address(in: text) {
             let found = sites.compactMap { site in
                 site.hosts.filter { host == $0 || host.hasSuffix("." + $0) }.map(\.count).max().map { (site.scene, $0) }
             }
@@ -283,43 +283,106 @@ enum AwarenessClassifier {
         return (documents + topics).first { $0.words.last(in: title) != nil }?.scene
     }
 
-    private static let hostPattern = regex(
-        "(?<![a-z0-9@.-])(?:[a-z0-9-]+\\.)+(?:com|cn|org|net|tv|edu|gov|io|co|me|ai|app|dev|info|hk|tw|jp|uk|de|us)(?![a-z0-9-])"
+    /// The host, then either a path or the end of the field.
+    private static let addressPattern = regex(
+        "^(?:\\S{1,4} )*(?:https?://)?((?:[a-z0-9-]+\\.)+[a-z]{2,})(?::[0-9]+)?(?:(/)|(?: \\S{1,3})*$)"
     )
 
-    private static func firstHost(in text: String) -> String? {
-        let range = NSRange(text.startIndex..., in: text)
-        return hostPattern.firstMatch(in: text, range: range).flatMap { Range($0.range, in: text) }.map { String(text[$0]) }
+    /// An address fills its whole field, next to an icon at most. Other tabs name sites as
+    /// well, as in "Amazon.com: Desk Lamp", and so do links and bookmarks.
+    private static func address(in text: String) -> String? {
+        let addresses = text.split { $0 == "\t" || $0.isNewline }.compactMap { field -> (host: String, hasPath: Bool)? in
+            let field = String(field)
+            guard let match = addressPattern.firstMatch(in: field, range: NSRange(field.startIndex..., in: field)),
+                  let host = Range(match.range(at: 1), in: field) else { return nil }
+            return (String(field[host]), match.range(at: 2).location != NSNotFound)
+        }
+        // A narrow tab may cut its title down to a bare name, but not to a path.
+        return (addresses.first { $0.hasPath } ?? addresses.first)?.host
     }
 
     // MARK: - Build and test results
 
+    /// "1,204", but not the "5," of "Tests run: 5, Failures: 0".
+    private static let some = "(?<![0-9.])[1-9][0-9]*(?:,[0-9]{3})*(?![0-9])"
+    /// Vision takes a slashed zero for one of these signs as well, or for two in a row.
+    /// They only mean zero where a count belongs: "Step b failed" counts nothing.
+    private static let none = "(?:(?<![a-z0-9.])0|(?<=^|[,;:(，；：（\\t] {0,8}|\\b(?:with|fail|failed|failures|errors) )"
+        + "[obdpqe@ø•②])(?: [)|il])?(?![a-z0-9]|\\.[0-9])"
+    private static let tests = "(?:(?:tests?|checks?|examples?|specs?|suites?) )?"
+
+    /// What only a tool prints.
     private static let failure = regex([
-        "(?<!\\b0 )(?<!\\bno )\\b(?:build|compilation|tests?|deployment) (?:failed|failure)\\b",
-        "\\b[1-9][0-9,]* (?:tests? |checks? )?(?:failed|failures?|failing)\\b",
-        ":[0-9]+: (?:fatal )?error:", "\\berror\\[e[0-9]+\\]", "\\berror ts[0-9]+:", "\\bfatal: ",
-        "\\bfatal error\\b", "\\bsegmentation fault\\b", "\\btraceback\\b", "\\bexception in thread\\b",
-        "\\b(?:uncaught|unhandled) \\w*(?:exception|error)\\b", "\\bpanicked at\\b", "\\bnpm err!",
-        "(?:编译|构建|测试|部署|运行)失败", "(?<!没有|不再|不|无|未)报错", "失败[:：]", "未捕获的?异常", "异常[:：]"
-    ].joined(separator: "|"))
+        "\(some) ?\(tests)(?:fail|failed|failures?|failing)\\b", "\\bfail \(some)$",
+        "(?:^\\W*|\\(|\\b(?:passed|failed|failures?|found|with|and),? )\(some) errors?\\b",
+        "\\b(?:failed|failures|errors)(?::\\s*\(some)| \(some),)",
+        "(?-i:\\bBUILD FAILURE\\b|^\\W*FAIL\\b|--- FAIL:|(?<!case )(?<!\\.)\\bFAILED\\b(?! ?[=,:]))",
+        ":[0-9]+: (?:fatal )?error:", "\\([0-9]+,[0-9]+\\): error\\b", "\\berror\\[e[0-9]+\\]", "\\berror (?:ts|cs)[0-9]+:",
+        "\\berror: (?:could not|cannot|failed|no such|unable|aborting)\\b", "\\bcompilation failure\\b",
+        "\\bfatal: (?!(?:true|false|nil|null|bool(?:ean)?)\\b)", "\\bfatal error:", "\\bsegmentation fault\\b",
+        "\\btraceback \\(most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: runtime error\\b",
+        "\\b(?:uncaught|unhandled) \\w*(?:exception|error)\\b", "\\bno module named\\b",
+        "\\bnpm err(?:!|or (?:code|errno|path|command)\\b)", "\\] (?:error|错误) \(some)",
+        "失败(?:数|用例|测试)?[:：]?\\s*\(some)(?! ?次)",
+        "\(some) ?(?:个|项|条)?(?:测试|用例|检查)?(?:失败|未通过|没有?通过|不通过)",
+        "[:：][0-9]+[:：] ?(?:致命)?错误[:：]", "致命错误[:：]", "(?:未捕获|未处理|未经处理)的?异常[:：]"
+    ].joined(separator: "|"), .caseInsensitive)
 
     private static let success = regex([
-        "\\bbuild (?:succeeded|successful|success|complete)\\b", "\\b(?:successfully built|compiled successfully)\\b",
-        "\\btests? passed\\b", "\\b[1-9][0-9,]* (?:tests? )?(?:passed|passing)\\b",
-        "\\b0 (?:tests? |checks? )?(?:failed|failures?|failing)\\b",
-        "(?:编译|构建|部署)成功", "测试(?:全部)?通过"
-    ].joined(separator: "|"))
+        "\(some) \(tests)(?:pass|passed|passing)\\b", "\\bfail \(none)$",
+        "\(none) \(tests)(?:fail|failed|failures?|failing|errors?)\\b", "(?<![0-9.])0(?:failed|failures?|errors?)\\b",
+        "\\b(?:failed|failures|errors)(?::\\s*\(none)| \(none),)",
+        "\\bran \(some) tests? in [0-9]", "\\bok \\(\(some) tests?,", "\\bok\\s+\\S+[./]\\S+\\s+(?:[0-9.]+s\\b|\\(cached\\))",
+        "失败(?:数|用例|测试)?[:：]?\\s*0(?![0-9.])", "(?<![0-9.])0 ?(?:个|项|条)?(?:测试|用例|检查)?失败",
+        "(?<![0-9.])0 ?个错误"
+    ].joined(separator: "|"), .caseInsensitive)
+
+    /// What people say as well. "没报错" and "if the build failed" report nothing.
+    private static let broken = regex([
+        "\\b(?:build|compilation|tests?|deployment) failed\\b", "报错(?:了|[:：] ?\\S)",
+        "(?:编译|构建|测试|部署|运行|生成|打包|安装)(?:失败|出错)(?![:：]? ?0)(?! ?(?:时|后|的|就|则|率|原因|处理|重试|通知))",
+        "测试(?:未|没有?|不)(?:全部)?通过", "(?:有|发现|共|[，,:：\\s]|^)\(some) ?个错误", "(?:发生|出现|抛出)了?(?:未知|意外)?异常[:：]"
+    ].joined(separator: "|"), .caseInsensitive)
+
+    private static let done = regex([
+        "\\bbuild (?:succeeded|successful|success|complete)\\b", "\\btests? succeeded\\b",
+        "\\b(?:successfully built|compiled successfully)\\b",
+        "\\b(?:tests?|checks) passed\\b", "(?:编译|构建|部署|生成|打包)成功", "已成功(?:编译|构建|部署|生成|打包)",
+        "测试(?:用例)?(?:已|均|都|全部)*通过"
+    ].joined(separator: "|"), .caseInsensitive)
+
+    private static let excuse = regex([
+        "\\b(?:if|when|whenever|unless|whether|without)\\b", "\\bno\\s*$", "\(none)\\s*$",
+        "[没沒不未无無免若]", "[零会]$", "如果|假如|要是|一旦|万一|防止|是否|可能|常见|怎么|为什么|为何|修复|修好|解决|处理|忽略"
+    ].joined(separator: "|"), .caseInsensitive)
 
     /// The lowest line is the newest. Within a line a failure wins, because test
     /// runners print "1 failed, 5 passed".
     private static func latestResult(in text: String) -> PetScene? {
         for line in text.split(whereSeparator: \.isNewline).reversed() {
             let line = String(line)
-            let range = NSRange(line.startIndex..., in: line)
-            if failure.firstMatch(in: line, range: range) != nil { return .debugging }
-            if success.firstMatch(in: line, range: range) != nil { return .success }
+            if matches(line, failure) || states(line, broken) { return .debugging }
+            if matches(line, success) || states(line, done) { return .success }
         }
         return nil
+    }
+
+    /// Whether a line of a window is worth a second look, because its numbers matter.
+    static func countsFailures(_ line: String) -> Bool { matches(line, counts) }
+    private static let counts = regex("\\b(?:fail|failed|failures?|failing|errors)\\b", .caseInsensitive)
+
+    private static func matches(_ line: String, _ pattern: NSRegularExpression) -> Bool {
+        pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+    }
+
+    /// True if a part of the sentence says so, and nothing before it takes it back.
+    private static func states(_ line: String, _ pattern: NSRegularExpression) -> Bool {
+        pattern.matches(in: line, range: NSRange(line.startIndex..., in: line)).contains { match in
+            guard let found = Range(match.range, in: line) else { return false }
+            let before = line[..<found.lowerBound]
+            let start = before.lastIndex { "，。；：！？、,;:!?\t".contains($0) }.map(before.index(after:)) ?? before.startIndex
+            return !matches(before[start...].trimmingCharacters(in: .whitespaces), excuse)
+        }
     }
 
     // MARK: - Words
@@ -332,24 +395,27 @@ enum AwarenessClassifier {
         lookalikes.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
     }
 
-    private static func regex(_ pattern: String) -> NSRegularExpression {
+    private static func regex(_ pattern: String, _ options: NSRegularExpression.Options = []) -> NSRegularExpression {
         // The patterns are constants, and the tests build every one of them.
-        try! NSRegularExpression(pattern: pattern)
+        try! NSRegularExpression(pattern: pattern, options: options)
     }
 
     /// Finds whole words: "arxiv" but not "marxivism". Chinese has no spaces, so
-    /// only ASCII letters and digits count as neighbors.
+    /// only ASCII letters and digits count as neighbors, unless `whole` asks for more.
+    /// A trailing "$" only accepts the end of the text.
     private struct Words {
         private let pattern: NSRegularExpression
 
-        init(_ words: String...) {
+        init(_ words: String..., whole: Bool = false) {
             func isASCIIWord(_ character: Character?) -> Bool {
                 character.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false
             }
+            let neighbor = whole ? "[\\p{L}\\p{N}]" : "[a-z0-9]"
             pattern = AwarenessClassifier.regex(words.map { word in
-                (isASCIIWord(word.first) ? "(?<![a-z0-9])" : "")
+                let isLast = word.hasSuffix("$"), word = isLast ? String(word.dropLast()) : word
+                return (whole || isASCIIWord(word.first) ? "(?<!\(neighbor))" : "")
                     + NSRegularExpression.escapedPattern(for: word)
-                    + (isASCIIWord(word.last) ? "(?![a-z0-9])" : "")
+                    + (isLast ? "$" : whole || isASCIIWord(word.last) ? "(?!\(neighbor))" : "")
             }.joined(separator: "|"))
         }
 

@@ -136,7 +136,12 @@ enum AwarenessClassifierTests {
         expectEqual(scene("邮件", "com.apple.mail", text: "Team meeting at 3 论文 购物车"), .email, "words in a mail")
         expectEqual(scene("Slack", "com.tinyspeck.slackmacgap", text: "meeting notes youtube.com"), .messaging, "words in a chat")
         expectEqual(scene("Codex", "com.openai.codex", text: "Schedule a meeting about 行情"), .coding, "words in a prompt")
-        expectEqual(scene("飞书", "com.electron.lark", title: "飞书会议"), .meeting, "a call inside a chat app")
+        for title in ["飞书会议", "会议中 - 产品周会", "视频会议"] {
+            expectEqual(scene("飞书", "com.electron.lark", title: title), .meeting, "a call inside a chat app: \(title)")
+        }
+        for title in ["公司视频会议通知群", "视频会议设备采购群", "会议纪要 - 飞书云文档", "#zoom-meetings"] {
+            expectEqual(scene("微信", "com.tencent.xinWeChat", title: title), .messaging, "a chat about calls: \(title)")
+        }
     }
 
     private static func pagesInABrowser() {
@@ -152,6 +157,7 @@ enum AwarenessClassifierTests {
             ("Team meeting tips", .browsing), ("My portfolio", .browsing), ("Marxivism", .browsing),
             ("【台灯】行情 报价 价格 评测-京东", .shopping), ("南京东路步行街_百度百科", .browsing),
             ("北京东站到天津", .browsing), ("国家会议中心 - 官网", .browsing), ("会议中 - 产品周会", .meeting),
+            ("国务院常务会议中的三个信号", .browsing), ("China Economy - Outlook and Risks", .browsing),
             ("github.com/example/pet", .browsing), ("", .browsing)
         ]
         for page in titles {
@@ -162,7 +168,15 @@ enum AwarenessClassifierTests {
             ("Video\nhttps://www.youtube.com/watch?v=1", .entertainment), ("Songs\nmusic.youtube.com/playlist", .music),
             // Bookmarks, links, and page text are not where the person is.
             ("Repo\ngithub.com/example/pet\nYouTube 淘宝 Gmail\nWatch the demo: youtube.com/watch?v=1", .browsing),
-            ("name@gmail.com\nexample.com\n购物车", .browsing)
+            ("name@gmail.com\nexample.com\n购物车", .browsing),
+            // The titles of other tabs stand beside the title of this one. A tab in the text
+            // separates what is far apart in the window.
+            ("Attention Is All You Need\tAmazon.com: LED Desk Lamp\n🔒 arxiv.org/abs/1706.03762 ☆\nGitHub\tDocs", .research),
+            ("Attention Is All You Need Amazon.com: LED Desk Lamp\narxiv.org\nyoutube.com", .research),
+            ("Amazon.com. Spend less.\tPull requests\ngithub.com/example/pet/pulls", .browsing),
+            ("Hacker News\t京东(JD.COM)-正品低价\nnews.ycombinator.com\nGitHub", .browsing),
+            ("Amazon.com\tarXiv\n← → C arxiv.org/abs/1706.03762", .research),
+            ("http://localhost:8080/youtube.com\nPage", .browsing), ("https://www.bilibili.com", .entertainment)
         ]
         for page in texts {
             expectEqual(scene("Google Chrome", chrome, title: "Page", text: page.text), page.expected, page.text)
@@ -181,6 +195,56 @@ enum AwarenessClassifierTests {
             ("error[E0425]: cannot find value", .debugging), ("Traceback (most recent call last):", .debugging),
             ("thread 'main' panicked at src/main.rs", .debugging), ("Uncaught TypeError: x is not a function", .debugging),
             ("测试失败：3 个", .debugging), ("这里又报错了", .debugging), ("测试全部通过", .success),
+            // Many tools print every count, the zeros too.
+            ("[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.05 s -- in AppTest", .success),
+            ("[ERROR] Tests run: 5, Failures: 2, Errors: 0, Skipped: 0", .debugging),
+            ("[ERROR] Tests run: 5, Failures: 0, Errors: 1, Skipped: 0", .debugging), ("[INFO] BUILD FAILURE", .debugging),
+            ("[info] Passed: Total 5, Failed 0, Errors 0, Passed 5", .success),
+            ("[error] Failed: Total 5, Failed 1, Errors 0, Passed 4", .debugging),
+            ("Test Count: 5, Passed: 5, Failed: 0, Warnings: 0, Inconclusive: 0", .success),
+            ("Test summary: total: 5, failed: 0, succeeded: 5, skipped: 0", .success),
+            ("Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5", .success),
+            ("Failed!  - Failed:     1, Passed:     4, Skipped:     0, Total:     5", .debugging),
+            ("=== 3 passed, 2 errors in 0.50s ===", .debugging), ("=== 1 error in 0.12s ===", .debugging),
+            ("=== 1,204 passed in 9.10s ===", .success), ("5 problems (2 errors, 3 warnings)", .debugging),
+            ("Found 0 errors. Watching for file changes.", .success), ("1 warning and 2 errors generated.", .debugging),
+            ("** TEST SUCCEEDED **", .success), ("ℹ fail 0", .success), ("ℹ fail 2", .debugging), ("OK (5 tests, 9 assertions)", .success), ("Ran 5 tests in 0.001s", .success),
+            ("ok  \texample.com/pet/view\t0.012s", .success), ("FAIL\texample.com/pet/view\t0.300s", .debugging),
+            ("--- FAIL: TestLayers (0.00s)", .debugging), ("FAILED (failures=1)", .debugging),
+            ("test result: FAILED. 4 passed; 1 failed; 0 ignored", .debugging), ("** TEST FAILED **", .debugging),
+            ("make: *** [all] Error 1", .debugging), ("make: *** [Makefile:2：all] 错误 1", .debugging),
+            ("npm error code ELIFECYCLE", .debugging), ("npm ERR! code ELIFECYCLE", .debugging),
+            ("error: could not compile `pet` due to 2 previous errors", .debugging),
+            ("src/view.ts(12,5): error TS2304: Cannot find name 'x'.", .debugging),
+            ("fatal: not a git repository", .debugging), ("ModuleNotFoundError: No module named 'numpy'", .debugging),
+            ("main.c:3:5: 错误：‘x’ 未声明", .debugging), ("生成失败。 0 个警告 2 个错误", .debugging), ("0 个错误", .success),
+            ("成功：10，失败：0", .success), ("通过 12 个，失败 0 个", .success), ("共 12 项，0 项失败", .success),
+            ("共 12 项，2 项失败", .debugging), ("有 2 个测试未通过", .debugging), ("测试失败：0 个", .success),
+            // A slashed zero is easily misread, and the space after a comma gets lost.
+            ("Executed 24 tests,with @ failures （e unexpected） in 0.531", .success), ("Total:293 checks,ø failed", .success),
+            ("100% tests passed, @ tests failed out of 5", .success), ("100% tests passed, b tests failed out of 1", .success),
+            ("100% tests passed, b ) tests failed out of 5", .success), ("5 examples, 0 I failures", .success),
+            ("5 examples, • failures", .success), ("5 examples， ② failures", .success), ("96% tests passed, 9 tests failed out of 124", .debugging),
+            ("o failures, 5 examples", .success),
+            ("5 examples,0failures", .success), ("5 examples,2failures", .debugging), ("5 examples,10failures", .debugging),
+            ("Failed:     o, Passed:     5", .success), ("Step b failed", .coding), ("option e failed to load", .coding),
+            // What is far apart does not belong together.
+            ("Total: 5\tFailed: 0, Passed: 5", .success), ("没有更改\t构建失败", .debugging),
+            // People and assistants talk about failures that did not happen.
+            ("跑通了，没报错。", .coding), ("改完以后就不会报错了，可以放心合并。", .coding), ("如果报错，把日志发给我。", .coding),
+            ("没有任何报错，页面正常显示。", .coding), ("这一步可能会报错，先备份一下。", .coding), ("不再报错了。", .coding),
+            ("// 避免报错：先判断文件是否存在", .coding), ("要是还报错，就把第 12 行注释掉。", .coding), ("零报错，零警告。", .coding),
+            ("这个函数在输入为空时会报错，所以加了判断。", .coding), ("已经修好了报错，重新跑一遍即可。", .coding),
+            ("部署失败时会自动回滚。", .coding), ("我加了一条规则：构建失败就发通知。", .coding), ("失败 3 次后停止", .coding),
+            ("修复了 3 个错误", .coding), ("如果测试没有通过，先看日志。", .coding), ("还没有编译成功", .coding),
+            ("If the build failed, read the log.", .coding), ("# notify on build failure", .coding), ("It failed 3 times", .coding),
+            ("When all tests passed, tag the release", .coding), ("error 404 means not found", .coding),
+            ("程序报错了，退出码 1", .debugging), ("编译不过，报错了", .debugging), ("测试没有通过", .debugging), ("编译出错", .debugging),
+            ("The build failed because of a typo", .debugging), ("the tests failed again", .debugging),
+            // Source code names failures, too.
+            ("import traceback", .coding), ("traceback.print_exc()", .coding), ("new TextDecoder(\"utf-8\", { fatal: true })", .coding),
+            ("case FAILED:", .coding), ("return Status.FAILED", .coding), ("enum State { PENDING, FAILED, DONE }", .coding),
+            ("  error: string;", .coding), ("expect(errors).toEqual([])", .coding), ("let failed = 3", .coding),
             // The newest line decides.
             ("Build failed\n$ make\nBuild succeeded", .success), ("All tests passed\n$ make\nBuild failed", .debugging),
             // Source code and ordinary words are not results.
@@ -189,6 +253,9 @@ enum AwarenessClassifierTests {
         ]
         for result in results {
             expectEqual(scene("Terminal", "com.apple.Terminal", text: result.text), result.expected, result.text)
+        }
+        for title in ["常见报错.md — wiki", "traceback.py — cpython", "failed_tests.txt"] {
+            expectEqual(scene("Code", "com.microsoft.VSCode", title: title), .coding, "The file “\(title)” is not a result")
         }
         expectEqual(scene("Safari", "com.apple.Safari", text: "Build failed"), .browsing, "results only count in coding apps")
         expectEqual(scene("Terminal", "com.apple.Terminal", text: "Build failed", active: 9_000), .debugging, "a result beats long work")
