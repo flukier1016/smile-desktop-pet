@@ -201,6 +201,7 @@ enum AwarenessClassifierTests {
         "未找到模块导致编译失败", "依赖未安装导致构建失败。", "无法连接服务器导致部署失败", "网络不通导致安装失败", "因为没有权限部署失败", "由于没有安装依赖构建失败",
         "安装失败：0x80070005", "部署失败：05:12:33 超时", "构建失败：0.5s 后退出", "测试失败： 06 9нн",
         "解决冲突后编译失败", "没想到报错了", "若干测试失败", "修改后仍有 2 个测试失败", "2 个测试失败，待修复", "还有 2 个错误需要修复", "当前构建失败",
+        "20261225 10:12:33 build failed", "After the fix: 2 tests failed", "fix.test.js: 2 tests failed", "Fixing lint... 2 tests failed",
         "I ran it without the flag and the build failed", "I fixed the import. The build failed again.", "After 3 minutes the build failed", "Ran `npm test`: 2 tests failed"
     ]
     private static let successes = [
@@ -211,6 +212,10 @@ enum AwarenessClassifierTests {
     ]
     private static let noResults = [
         "• Errors are logged to stderr", "• Failures are retried", "Failures: b and c",
+        // The title of a commit.
+        "35572e7 fix: build failed without Xcode", "* 4aefd8b (HEAD -> main, origin/main) test: tests failed in other time zones",
+        "[main 02ce31a] fix(ci): tests failed on macOS 14", "HEAD is now at 02ce31a feat: say that all 24 tests passed",
+        "    fix: the build failed on macOS 14", "Fixed: 2 tests failed", "修复：构建失败", "fix(网络): 2 个测试失败",
         // It is repaired, or it did not happen.
         "2 个错误都已修复。", "2 个失败的测试已经修好。", "修复了 2 个失败的测试", "之前报错了，现在没事了", "没有出现构建失败", "不会导致构建失败", "避免因为缺少依赖导致构建失败",
         "Found 3 errors and fixed them.", "Fixed 2 failing tests", "All 3 failing tests now pass.", "Previously 2 tests failed; they pass now.",

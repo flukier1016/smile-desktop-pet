@@ -374,11 +374,12 @@ enum AwarenessClassifier {
     private static let fillers = "(?:[了过的会再还能被让有是好掉完这那 ]|任何|出现|发生|看到|遇到|发现|导致|上次|剩下|其余"
         + "|\\b(?:the|any|all|an?|these|those|my|your|our|its|of|more|last|remaining)\\b)*"
 
-    /// Source code and quotations: in quotes, in braces, in a list, in a comment, or a name.
+    /// Source code and quotations: in quotes, in braces, in a list, in a comment, a name, or
+    /// the title of a commit behind its number.
     private static let code = [
         "(?:^|[\\s(\\[{,:=|])[a-z]?(?:\"[^\"\\t]*|'[^'\\t]*|`[^`\\t]*)□", "“[^”\\t]*□", "\\{[^}\\t]*□", "(?:^|\\s)(?://|/\\*)\\s.*□",
         "\\becho\\b.*□", "□\\.[a-z]", "□: ?[\\w\\[\\], |.]+ = ", "□ ?(?:[-+*/!]?=|={2,3}) *[^\\s=]",
-        "\(start)(?:[0-9]+\\s+)?(?:\\w+[\"']?\\s*[:=][^\\t]*)?□[^\\t]*,\(end)"
+        "\(start)(?:[0-9]+\\s+)?(?:\\w+[\"']?\\s*[:=][^\\t]*)?□[^\\t]*,\(end)", "(?:^|[\\s\\[])(?=[0-9]*[a-f])[0-9a-f]{7,12}\\]? [^\\t]*□"
     ]
     private static let isCode = regex(code.joined(separator: "|"), .caseInsensitive)
 
@@ -388,6 +389,7 @@ enum AwarenessClassifier {
         "□(?: before\\b|了?(?:就|的话)|\(near)(?:吗|怎么办|[?？]))",
         "(?:\\b(?:no|not|never|without|after)\\b|n't\\b|\(none)|[没沒不未無无免零会]|别(?!的)|可能|常见)\(fillers)□",
         "(?:\\b(?:fix|resolv|avoid|prevent|handl|catch)[a-z]*|\\b(?:ignore|ignoring)|修复|修好|修掉|解决|处理|忽略|消除|模拟)\(fillers)□",
+        "\(start)(?:fix(?:e[sd])?(?:\\([^()\\t]*\\))?!?|修复|修正)[:：]\(near)□",
         "□\(near)(?:(?<!需要|待|要|未|没|无法)(?:修复|修好|解决|搞定)|(?<!be |not )\\b(?:fixed|resolved|gone|now pass)\\b)"
     ]).joined(separator: "|"), .caseInsensitive)
 
