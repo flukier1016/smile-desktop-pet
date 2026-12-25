@@ -69,8 +69,10 @@ enum CodexSkinConfig {
     }
 
     /// Takes back what `apply` wrote. A value that was changed since then belongs to
-    /// the person now, and so does everything else that is new in the file.
-    static func restore(_ source: String, from backup: String) throws -> String {
+    /// the person now, and so does everything else that is new in the file. Without a
+    /// backup, the values that the skin replaced are unknown, so Codex uses its own.
+    static func restore(_ source: String, from backup: String?) throws -> String {
+        guard let backup = try backup ?? (isInstalled(in: source) ? "" : nil) else { return source }
         if let applied = try? apply(to: backup), applied == source { return backup }
         let original = try parse(backup)
         var statements = try parse(source)
@@ -89,7 +91,30 @@ enum CodexSkinConfig {
             statements.removeSubrange(body.lowerBound - 1..<body.upperBound)
             if body.lowerBound > statements.count, statements.last?.isBlank == true { statements.removeLast() }
         }
+        let known = misplaced(in: original).map { original[$0].kind }
+        for index in misplaced(in: statements).reversed() where !known.contains(statements[index].kind) {
+            statements.remove(at: index)
+        }
         return text(statements)
+    }
+
+    /// Nobody else has these colors or this pet, but many people have a dark theme.
+    private static func isInstalled(in source: String) throws -> Bool {
+        let own = skin.flatMap(\.values).filter { $0.value.hasPrefix("\"#") || $0.value.hasPrefix("\"custom:") }
+        return try parse(source).contains { statement in
+            own.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
+        }
+    }
+
+    /// Version 1.4.1 overlooked the header of a [[list]] below one of the tables, and
+    /// wrote the values that were missing in the table into the list.
+    private static func misplaced(in statements: [Statement]) -> [Int] {
+        var isList = false
+        return statements.indices.filter { index in
+            let statement = statements[index]
+            if statement.isHeader { isList = statement.isListHeader }
+            return isList && skin.contains { $0.values.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) } }
+        }
     }
 
     /// Codex may have saved the same value with the other kind of quotes.
@@ -134,6 +159,7 @@ enum CodexSkinConfig {
             default: return false
             }
         }
+        var isListHeader: Bool { if case .listOfTables = kind { return true } else { return false } }
     }
 
     static func parse(_ source: String) throws -> [Statement] {
@@ -327,21 +353,20 @@ enum CodexSkinConfig {
 enum ApplyCodexSkin {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        let isRestoring = arguments.count == 3 && arguments[0] == "--restore"
-        guard isRestoring || arguments.count == 1 else {
-            fail("Usage: apply_codex_skin.swift [--restore <backup.toml>] <config.toml>", 2)
+        guard [2, 3].contains(arguments.count), ["install", "remove"].contains(arguments[0]) else {
+            fail("Usage: apply_codex_skin.swift install|remove <config.toml> [<backup.toml>]", 2)
         }
         // A link into somebody's dotfiles has to stay a link.
-        let config = URL(fileURLWithPath: arguments.last!).resolvingSymlinksInPath()
+        let config = URL(fileURLWithPath: arguments[1]).resolvingSymlinksInPath()
         do {
             let source = try String(contentsOf: config, encoding: .utf8)
-            let updated = isRestoring
-                ? try CodexSkinConfig.restore(source, from: String(contentsOfFile: arguments[1], encoding: .utf8))
-                : try CodexSkinConfig.apply(to: source)
+            let backup = try arguments.dropFirst(2).first.map { try String(contentsOfFile: $0, encoding: .utf8) }
+            // An installed skin goes first, so that nothing of an older version stays.
+            var updated = try CodexSkinConfig.restore(source, from: backup)
+            if arguments[0] == "install" { updated = try CodexSkinConfig.apply(to: updated) }
             if updated != source { try replace(config.path, with: updated) }
-            print(isRestoring ? "Took the skin out of \(config.path)" : "Updated the appearance in \(config.path)")
         } catch {
-            fail("Nothing was changed. \(error.localizedDescription)")
+            fail("The config was not changed. \(error.localizedDescription)")
         }
     }
 

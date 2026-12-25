@@ -7,13 +7,15 @@ enum CodexSkinTests {
         do { return try CodexSkinConfig.apply(to: source) } catch { return "refused: \(error.localizedDescription)" }
     }
 
-    private static func restore(_ source: String, from backup: String) -> String {
+    private static func restore(_ source: String, from backup: String?) -> String {
         do { return try CodexSkinConfig.restore(source, from: backup) } catch { return "refused: \(error.localizedDescription)" }
     }
 
     static func run() {
         roundTrips()
         changesAreKept()
+        worksWithoutABackup()
+        misplacedValuesGo()
         unclearConfigsAreRefused()
     }
 
@@ -74,6 +76,39 @@ enum CodexSkinTests {
             "No empty line may be left where the skin was"
         )
         expectEqual(restore("model = \"z\"\n", from: backup), "model = \"z\"\n", "Without the skin there is nothing to remove")
+    }
+
+    /// CodexSkin/README.md: the backup may be deleted.
+    private static func worksWithoutABackup() {
+        let backup = "model = \"x\"\n\n[desktop]\nappearanceTheme = \"light\"\nother = 1\n"
+        expectEqual(
+            restore(apply(backup), from: nil), "model = \"x\"\n\n[desktop]\nother = 1\n",
+            "Without a backup, every value of the skin must go"
+        )
+        for value in ["\"#E15A4F\"", "'#E15A4F'"] {
+            let left = "[desktop]\nappearanceTheme = \"dark\"\n\n[desktop.appearanceDarkChromeTheme]\naccent = \(value)\n"
+            expectEqual(restore(left, from: nil), "", "One color is enough to know that the skin is there. Tables that are empty then go, too")
+        }
+        for own in ["", "[desktop]\nappearanceTheme = \"dark\"\n", "[desktop]\nselected-avatar-id = \"custom:cat\"\n"] {
+            expectEqual(restore(own, from: nil), own, "Without the skin, a dark theme is the person's own choice")
+        }
+    }
+
+    /// What version 1.4.1 made of this config. It knew no lists of tables.
+    private static func misplacedValuesGo() {
+        let backup = "[desktop]\nappearanceTheme = \"light\"\n\n[[skills.config]]\npath = \"x\"\n\n[tui]\ny = 1\n"
+        let four = "appearanceLightCodeThemeId = \"rose-pine-dawn\"\nappearanceDarkCodeThemeId = \"rose-pine-moon\"\n"
+            + "selected-avatar-id = \"custom:xiaoxiao\"\navatar-overlay-mascot-width-px = 96\n"
+        let old = "[desktop]\nappearanceTheme = \"dark\"\n\n[[skills.config]]\npath = \"x\"\n\n\(four)[tui]\ny = 1\n\n"
+            + "[desktop.appearanceDarkChromeTheme]\naccent = \"#E15A4F\"\n"
+        expectEqual(restore(old, from: backup), backup, "Values in the wrong place must go as well")
+        expectEqual(apply(restore(old, from: backup)), apply(backup), "An upgrade must put them in the right place")
+        expectEqual(
+            restore(old, from: nil), backup.replacingOccurrences(of: "[desktop]\nappearanceTheme = \"light\"\n\n", with: ""),
+            "And without a backup, too"
+        )
+        let own = "[[themes]]\ncontrast = 62\n"
+        expectEqual(restore(apply(own) + "\n[[themes]]\ncontrast = 62\n", from: own), own + "\n" + own, "A list of the person stays as it is")
     }
 
     private static func unclearConfigsAreRefused() {
