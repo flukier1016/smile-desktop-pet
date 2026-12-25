@@ -66,11 +66,13 @@ fi
 
 # Frameworks that talk to a network, initializers that also load from a web address, like
 # Data(contentsOf:) or .init(url:), and ways to let another program do it.
-network_pattern='URLSession|URLConnection|URLDownload|CFNetwork|CFHTTP|CFSocket|CFStream|WebSocket|getaddrinfo'
+network_pattern='URLSession|URLConnection|URLDownload|CFNetwork|CFHTTP|CFSocket|CFStream|WebSocket|getaddrinfo|AF_INET'
 network_pattern+='|NW(Connection|Browser|Listener|PathMonitor)|WKWebView|MCSession|CKContainer'
 network_pattern+='|import[[:space:]]+(Network|WebKit|CloudKit|MultipeerConnectivity)'
 network_pattern+='|(^|[^A-Za-z])([A-Z][A-Za-z0-9]*|([A-Z][A-Za-z0-9]*)?\.init)[[:space:]]*\((contentsOf|url|byReferencing):'
-network_pattern+='|\.resourceBytes|(^|[^A-Za-z])(Process|NSTask)[[:space:]]*([^A-Za-z[:space:]]|$)|posix_spawn|popen\(|NSAppleScript|NSUserScriptTask'
+network_pattern+='|\.resourceBytes|[uU](rl|RL)\)?\.lines|(^|[^A-Za-z])await[^=]*[[:space:]]in[[:space:]].*\.lines|(^|[^A-Za-z])(Process|NSTask)[[:space:]]*([^A-Za-z[:space:]]|$)'
+network_pattern+='|posix_spawn|popen\(|(^|[^A-Za-z.]|Darwin\.)system[[:space:]]*\(|(^|[^A-Za-z])execv[a-zA-Z]*[[:space:]]*\('
+network_pattern+='|NSAppleScript|OSAScript|NSUser[A-Za-z]*Task'
 if found -R -e "$network_pattern" Sources; then
   echo "Network API found in app sources; update privacy and security review first." >&2
   exit 1
