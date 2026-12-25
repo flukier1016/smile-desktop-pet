@@ -10,7 +10,7 @@
 
 **会看场景、会接话、还能被你慢慢养熟的原生 macOS 桌面搭子。**
 
-[下载最新版](../../releases/latest) · [使用手册](MANUAL.md) · [English](README_EN.md) · [参与贡献](CONTRIBUTING.md)
+[下载最新版](../../releases/latest) · [使用手册](MANUAL.md) · [English](README.md) · [参与贡献](CONTRIBUTING.md)
 
 [![Latest release](https://img.shields.io/github/v/release/flukier1016/smile-desktop-pet?display_name=tag&style=flat-square)](../../releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/flukier1016/smile-desktop-pet/build.yml?branch=main&style=flat-square&label=build)](../../actions/workflows/build.yml)
