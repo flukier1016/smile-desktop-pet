@@ -1306,7 +1306,7 @@ main {
 .companion-section {
   display: grid;
   grid-template-columns: minmax(430px, 0.95fr) minmax(480px, 1.05fr);
-  gap: 9vw;
+  gap: min(9vw, 170px);
   align-items: center;
   width: min(1320px, calc(100% - 80px));
   margin: 0 auto;
@@ -1880,7 +1880,7 @@ main {
 .codex-section {
   display: grid;
   grid-template-columns: 0.8fr 1.2fr;
-  gap: 7vw;
+  gap: min(7vw, 130px);
   align-items: center;
   width: min(1320px, calc(100% - 80px));
   margin: 0 auto;

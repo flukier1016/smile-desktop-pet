@@ -468,7 +468,7 @@ test('the pet never covers the last headline and its buttons', options, async (c
 
 test('no headline ends with a stray character', options, async (context) => {
   const { resize, run } = await open(context, { reducedMotion: true })
-  for (const width of [320, 360, 390, 430, 820, 961, 1024, 1180, 1181, 1366, 1600, 1920]) {
+  for (const width of [320, 360, 390, 430, 820, 961, 1024, 1180, 1181, 1366, 1600, 1920, 2560, 3440, 5120]) {
     await resize(width)
     const strays = await run(() => [...document.querySelectorAll('main h1, main h2, .statement-copy p, .speech-bubble strong')].map((headline) => {
       const lines = []
