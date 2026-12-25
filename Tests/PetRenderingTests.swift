@@ -83,7 +83,10 @@ enum PetRenderingTests {
         expectEqual(child("props", in: stage).sublayers?.count, 1, "The coding prop")
         pet!.setScene(.jailWork)
         expect(child("props", in: stage).sublayers?.isEmpty != false, "Old props must disappear")
+        pet!.setScene(.away)
+        expect(motion.affineTransform().b < 0, "A sleepy pet must lean")
         pet!.setScene(.companion)
+        expect(motion.affineTransform().isIdentity, "The companion must stand straight")
 
         pet!.celebrate(symbols: [], count: 20)
         pet!.celebrate(symbols: ["✨"], count: -1)
@@ -135,6 +138,18 @@ enum PetRenderingTests {
         expect(!pet!.isActive, "A hidden pet must be inactive")
         expectEqual(animations(in: stage), [], "Hidden windows must have no animations")
         expect(particles.sublayers?.isEmpty != false, "Hidden windows must have no particles")
+        pet!.party()
+        expect(particles.sublayers?.isEmpty != false, "A hidden pet must not move")
+        conditions.visible = true
+        pet!.refreshActivity()
+        expectEqual(particles.sublayers?.count, 28, "A reaction must wait for a window that is about to appear")
+        conditions.visible = false
+        pet!.refreshActivity()
+        pet!.party()
+        pump(2.1)
+        conditions.visible = true
+        pet!.refreshActivity()
+        expect(particles.sublayers?.isEmpty != false, "An old reaction must not play minutes later")
 
         if let renderDirectory { renderAllScenes(pet!, panel: panel, to: renderDirectory) }
 

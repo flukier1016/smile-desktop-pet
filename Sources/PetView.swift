@@ -62,6 +62,7 @@ final class PetView: NSView {
     private var lowPower = false
     private var rasterScale: CGFloat = 0
     private var glyphs: [String: CGImage] = [:]
+    private var pendingReactions: [(play: () -> Void, expires: TimeInterval)] = []
     private var dragStartMouse = NSPoint.zero
     private var dragStartWindow = NSPoint.zero
     private var dragged = false
@@ -180,7 +181,23 @@ final class PetView: NSView {
             clearParticles()
             updateMotion()
         }
-        if activityChanged { onActivityChange?(newActive) }
+        if activityChanged {
+            let now = ProcessInfo.processInfo.systemUptime
+            let due = pendingReactions.filter { newActive && $0.expires >= now }
+            pendingReactions.removeAll()
+            due.forEach { $0.play() }
+            onActivityChange?(newActive)
+        }
+    }
+
+    /// The window server reports a window as visible a moment after it is shown.
+    /// A reaction requested in between (launch, "叫她回来") waits for that moment
+    /// instead of being lost, but not long enough to surprise anyone.
+    private func playWhenActive(_ reaction: @escaping () -> Void) {
+        guard !active else { return reaction() }
+        let now = ProcessInfo.processInfo.systemUptime
+        pendingReactions.removeAll { $0.expires < now }
+        pendingReactions.append((reaction, now + 2))
     }
 
     private func observeEnvironment() {
@@ -314,10 +331,22 @@ final class PetView: NSView {
         return result
     }
 
+    /// Part of how a scene looks, so it stays when the ambient motion stops.
+    private var restingPose: CATransform3D {
+        switch scene.motion {
+        case .sleepy:
+            return CATransform3DScale(CATransform3DMakeRotation(-1.2 * .pi / 180, 0, 0, 1), 0.985, 0.985, 1)
+        case .focus:
+            return CATransform3DMakeScale(0.992, 0.992, 1)
+        default:
+            return CATransform3DIdentity
+        }
+    }
+
     private func updateMotion() {
         withoutAnimation {
             motionLayer.removeAllAnimations()
-            motionLayer.transform = CATransform3DIdentity
+            motionLayer.transform = reduceMotion ? CATransform3DIdentity : restingPose
             for child in (decorations.sublayers ?? []) + (props.sublayers ?? []) {
                 child.removeAllAnimations()
             }
@@ -394,12 +423,14 @@ final class PetView: NSView {
         withoutAnimation { rebuildSceneArtwork() }
     }
 
-    private func react(duration: TimeInterval, transform: (Double) -> CATransform3D) {
-        guard active, !reduceMotion else { return }
-        let animation = CAKeyframeAnimation(keyPath: "transform")
-        animation.values = (0...36).map { NSValue(caTransform3D: transform(Double($0) / 36)) }
-        animation.duration = duration
-        reactionLayer.add(animation, forKey: "reaction")
+    private func react(duration: TimeInterval, transform: @escaping (Double) -> CATransform3D) {
+        playWhenActive { [weak self] in
+            guard let self, !self.reduceMotion else { return }
+            let animation = CAKeyframeAnimation(keyPath: "transform")
+            animation.values = (0...36).map { NSValue(caTransform3D: transform(Double($0) / 36)) }
+            animation.duration = duration
+            self.reactionLayer.add(animation, forKey: "reaction")
+        }
     }
 
     func bounce() {
@@ -438,7 +469,12 @@ final class PetView: NSView {
     }
 
     func celebrate(symbols: [String], count: Int, origin: NSPoint? = nil) {
-        guard active, !reduceMotion, !symbols.isEmpty, count > 0 else { return }
+        guard !symbols.isEmpty, count > 0 else { return }
+        playWhenActive { [weak self] in self?.burst(symbols: symbols, count: count, origin: origin) }
+    }
+
+    private func burst(symbols: [String], count: Int, origin: NSPoint?) {
+        guard !reduceMotion else { return }
         let limit = lowPower ? 16 : 64
         let count = min(count, limit)
         let existing = particleContainer.sublayers ?? []
