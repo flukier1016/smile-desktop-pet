@@ -244,177 +244,6 @@ struct AwarenessSnapshot {
     }
 }
 
-enum AwarenessClassifier {
-    static func classify(
-        appName: String,
-        bundleIdentifier: String,
-        windowTitle: String,
-        ocrText: String,
-        idleSeconds: TimeInterval,
-        activeDuration: TimeInterval,
-        hour: Int
-    ) -> PetScene {
-        let app = "\(appName) \(bundleIdentifier)".lowercased()
-        let visibleText = "\(windowTitle) \(ocrText)".lowercased()
-        let all = "\(app) \(visibleText)"
-
-        if idleSeconds >= 300 {
-            return .away
-        }
-
-        let isLateNight = hour >= 23 || hour < 6
-
-        let codingApp = containsAny(app, [
-            "xcode", "visual studio code", "vscode", "cursor", "codex",
-            "terminal", "iterm", "warp", "android studio", "intellij",
-            "pycharm", "webstorm", "sublime", "zed", "github desktop",
-            "claude", "chatgpt"
-        ])
-
-        if codingApp && containsAny(visibleText, [
-            "build failed", "test failed", "tests failed", "fatal error",
-            "uncaught exception", "traceback", "segmentation fault",
-            "编译失败", "测试失败", "报错", "异常", "失败:"
-        ]) {
-            return .debugging
-        }
-
-        if codingApp && containsAny(visibleText, [
-            "build succeeded", "tests passed", "test passed", "all tests passed",
-            "0 failures", "successfully built", "部署成功", "构建成功", "测试通过"
-        ]) {
-            return .success
-        }
-
-        if containsAny(all, [
-            "zoom.us", "microsoft teams", "facetime", "webex", "google meet",
-            "腾讯会议", "飞书会议", "钉钉会议", "会议中", "meeting"
-        ]) {
-            return .meeting
-        }
-
-        if containsAny(all, [
-            "bloomberg", "wind金融", "万得", "同花顺", "东方财富",
-            "tradingview", "interactive brokers", "ibkr", "refinitiv",
-            "富途", "老虎证券", "行情", "market data", "portfolio"
-        ]) {
-            return .finance
-        }
-
-        if containsAny(app, [
-            "microsoft excel", "com.microsoft.excel", "numbers", "libreoffice calc"
-        ]) {
-            return activeDuration >= 50 * 60 ? .jailWork : .spreadsheet
-        }
-
-        if codingApp {
-            return activeDuration >= 75 * 60 ? .jailWork : .coding
-        }
-
-        if containsAny(all, [
-            "powerpoint", "keynote", "google slides", "演示文稿", "幻灯片"
-        ]) {
-            return .presentation
-        }
-
-        if containsAny(app, [
-            "microsoft word", "com.microsoft.word", "pages", "ulysses",
-            "obsidian", "typora", "bear", "notion"
-        ]) {
-            return activeDuration >= 60 * 60 ? .jailWork : .writing
-        }
-
-        if containsAny(app, [
-            "preview", "books", "kindle", "calibre", "pdf expert", "adobe acrobat"
-        ]) || containsAny(visibleText, [".pdf", "电子书", "阅读器"]) {
-            return .reading
-        }
-
-        if containsAny(all, [
-            "arxiv", "google scholar", "semantic scholar", "researchgate",
-            "jstor", "ssrn", "知网", "万方", "论文", "research paper"
-        ]) {
-            return .research
-        }
-
-        if containsAny(app, [
-            "figma", "sketch", "adobe photoshop", "illustrator",
-            "affinity designer", "pixelmator", "canva"
-        ]) {
-            return .design
-        }
-
-        if containsAny(app, [
-            "slack", "discord", "messages", "wechat", "微信", "telegram",
-            "whatsapp", "line", "飞书", "lark", "钉钉"
-        ]) {
-            return .messaging
-        }
-
-        if containsAny(app, [
-            "mail", "outlook", "thunderbird", "spark"
-        ]) || containsAny(visibleText, ["gmail", "收件箱", "inbox"]) {
-            return .email
-        }
-
-        if containsAny(all, [
-            "spotify", "music.app", "apple music", "netease music",
-            "网易云音乐", "qq音乐", "music.youtube"
-        ]) {
-            return .music
-        }
-
-        if containsAny(all, [
-            "youtube", "bilibili", "netflix", "disney+", "youku",
-            "优酷", "爱奇艺", "腾讯视频", "芒果tv", "twitch"
-        ]) {
-            return .entertainment
-        }
-
-        if containsAny(app, [
-            "steam", "epic games", "battle.net", "minecraft",
-            "league of legends", "genshin", "原神"
-        ]) {
-            return .gaming
-        }
-
-        if containsAny(all, [
-            "taobao", "淘宝", "tmall", "天猫", "jd.com", "京东",
-            "amazon", "拼多多", "小红书商城", "shopping cart", "购物车"
-        ]) {
-            return .shopping
-        }
-
-        if isLateNight {
-            return .lateNight
-        }
-
-        if containsAny(app, [
-            "safari", "google chrome", "arc", "firefox", "microsoft edge", "orion"
-        ]) {
-            return .browsing
-        }
-
-        if containsAny(app, [
-            "calendar", "reminders", "things", "todoist", "omnifocus"
-        ]) {
-            return .jailWork
-        }
-
-        if containsAny(app, [
-            "finder", "launchpad", "system settings", "系统设置"
-        ]) {
-            return .breakTime
-        }
-
-        return .companion
-    }
-
-    private static func containsAny(_ text: String, _ needles: [String]) -> Bool {
-        needles.contains { text.contains($0) }
-    }
-}
-
 // Invalidating a request makes its result unusable, but preserves the in-flight
 // slot until completion so rapid app switches cannot queue overlapping captures.
 struct OCRScanState {
@@ -612,7 +441,8 @@ final class AwarenessEngine {
         scan()
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         var delay: TimeInterval = lowPower ? 30 : 15
-        if isOCREnabled && hasScreenCapturePermission && scanState.inFlight == nil && idleTimeProvider() < 300 {
+        if isOCREnabled && hasScreenCapturePermission && scanState.inFlight == nil
+            && idleTimeProvider() < AwarenessClassifier.idleLimit {
             let remaining = max(1, effectiveOCRInterval - Date().timeIntervalSince(lastOCRDate))
             delay = min(delay, remaining)
         }
@@ -653,7 +483,7 @@ final class AwarenessEngine {
         let snapshot = makeSnapshot(application: application, usedOCR: hasOCRResult)
         // Classify immediately. A slow OCR request never holds up an app switch.
         finishScan(snapshot: snapshot, ocrText: lastOCRText)
-        guard isOCREnabled, hasScreenCapturePermission, snapshot.idleSeconds < 300,
+        guard isOCREnabled, hasScreenCapturePermission, snapshot.idleSeconds < AwarenessClassifier.idleLimit,
               Date().timeIntervalSince(lastOCRDate) >= effectiveOCRInterval,
               let pid, let request = scanState.begin() else { return }
         lastOCRDate = Date()
