@@ -18,6 +18,10 @@ pnpm build
 pnpm test
 ```
 
+## 发布新版本后
+
+安装包能下载之后，更新 `src/App.tsx` 开头的 `VERSION` 和 `DMG_SHA256`。
+
 ## Railway
 
 `railway.json` 已包含生产构建、启动、健康检查与失败重启配置。部署时将服务根目录

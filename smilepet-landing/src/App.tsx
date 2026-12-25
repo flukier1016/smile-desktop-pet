@@ -23,18 +23,21 @@ import {
   WifiOff,
 } from 'lucide-react'
 
-const DOWNLOAD_URL =
-  'https://github.com/flukier1016/smile-desktop-pet/releases/download/v1.4.1/SmilePet-v1.4.1-macos-universal.dmg'
+// Both change with every release, once its files can be downloaded.
+const VERSION = 'v1.4.1'
+const DMG_SHA256 = '94d2f16d8320a217…5247e1881b181a14'
+
 const GITHUB_URL = 'https://github.com/flukier1016/smile-desktop-pet'
-const CHECKSUM_URL =
-  'https://github.com/flukier1016/smile-desktop-pet/releases/download/v1.4.1/SHA256SUMS.txt'
+const RELEASE_URL = `${GITHUB_URL}/releases/download/${VERSION}`
+const DOWNLOAD_URL = `${RELEASE_URL}/SmilePet-${VERSION}-macos-universal.dmg`
+const CHECKSUM_URL = `${RELEASE_URL}/SHA256SUMS.txt`
 
 const sceneIcons = [Code2, BarChart3, Video, Coffee]
 const scenes = sceneDetails.map((scene, index) => ({ ...scene, icon: sceneIcons[index] }))
 
 const dailyActions = [
   { label: '摸摸', icon: Heart, detail: '今日已点亮' },
-  { label: '喂食', icon: Gift, detail: '经验 +1' },
+  { label: '喂食', icon: Gift, detail: '经验 +5' },
   { label: '夸夸', icon: Sparkles, detail: '关系升温' },
   { label: '今日签', icon: Star, detail: '好运已签收' },
 ]
@@ -194,7 +197,7 @@ function SceneShowcase() {
                 <i />
                 ROUYU LOCAL SIGNAL
               </span>
-              <span>LATENCY 0ms</span>
+              <span>NETWORK 0 B</span>
             </div>
             <div className="console-scene">
               <span className="huge-scene-number">{scene.number}</span>
@@ -272,7 +275,7 @@ function LandingContent() {
         <div className="hero-copy">
           <div className="eyebrow">
             <span className="pulse-dot" />
-            原生 macOS 桌面搭子 · v1.4.1
+            原生 macOS 桌面搭子 · {VERSION}
           </div>
           <h1>
             你的 Mac，
@@ -290,7 +293,7 @@ function LandingContent() {
             <a className="button button-primary" href={DOWNLOAD_URL}>
               <ArrowDownToLine size={19} />
               免费下载 for Mac
-              <span>v1.4.1</span>
+              <span>{VERSION}</span>
             </a>
             <a className="button button-secondary" href={GITHUB_URL} target="_blank" rel="noreferrer">
               <GitHubIcon size={19} />
@@ -460,7 +463,7 @@ function LandingContent() {
           </div>
           <div className="pipeline-link">
             <i />
-            <span>0ms</span>
+            <span>不联网</span>
           </div>
           <div className="pipeline-card">
             <span>03 / REACT</span>
@@ -525,13 +528,13 @@ function LandingContent() {
           <div className="integrity-status">
             <ShieldCheck size={29} />
             <div>
-              <span>RELEASE INTEGRITY · v1.4.1</span>
+              <span>RELEASE INTEGRITY · {VERSION}</span>
               <strong>官方 DMG + SHA-256 校验</strong>
             </div>
           </div>
           <div className="checksum-value">
             <small>DMG SHA-256</small>
-            <code>94d2f16d8320a217…5247e1881b181a14</code>
+            <code>{DMG_SHA256}</code>
           </div>
           <a href={CHECKSUM_URL} target="_blank" rel="noreferrer">
             查看完整校验文件 <ArrowUpRight size={14} />
@@ -618,7 +621,7 @@ function LandingContent() {
           <div className="hero-actions">
             <a className="button button-dark" href={DOWNLOAD_URL}>
               <Apple size={20} />
-              下载 v1.4.1
+              下载 {VERSION}
             </a>
             <a className="button button-ghost" href={GITHUB_URL} target="_blank" rel="noreferrer">
               <GitHubIcon size={19} />
