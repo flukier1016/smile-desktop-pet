@@ -311,7 +311,7 @@ enum AwarenessLifecycleTests {
         let engine = AwarenessEngine(
             defaults: defaults,
             applicationProvider: { reads += 1; return application },
-            permissionCheck: { permission }, idleTimeProvider: { 1 },
+            permissionCheck: { permission }, idleTimeProvider: { 1 }, isLowPower: { false },
             reader: { _, _, completion in captures += 1; completions.append(completion) }
         )
         engine.onSnapshot = { snapshots.append($0) }
@@ -460,6 +460,21 @@ enum AwarenessLifecycleTests {
         }
         expectEqual(desk.scenes.last, .away, "Three hours without input")
         expect(desk.engine.isInCall, "Listening is part of the call")
+        // Its app closed after the call, and nobody has come back yet.
+        desk.application = keynote
+        for minutes in [29, 31] {
+            let end = desk.time + TimeInterval(minutes == 29 ? 29 * 60 : 2 * 60)
+            while desk.time < end {
+                desk.idle += 15
+                desk.time += 15
+                desk.engine.refreshNow()
+            }
+            expectEqual(desk.engine.isInCall, minutes == 29, "In a call \(minutes) minutes after its app was in front")
+        }
+        desk.idle = 1
+        desk.application = zoom
+        desk.engine.refreshNow()
+        expect(desk.engine.isInCall, "The next call")
         desk.engine.setEnabled(false)
         expect(!desk.engine.isInCall, "Without awareness, the pet knows of no call")
         desk.engine.stop()

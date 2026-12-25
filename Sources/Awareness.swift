@@ -556,12 +556,15 @@ final class AwarenessEngine {
             evidence: evidence,
             idleSeconds: idle, activeDuration: date.timeIntervalSince(workStarted), capturedAt: date
         )
-        let scene = AwarenessClassifier.classify(
-            appName: snapshot.appName, bundleIdentifier: snapshot.bundleIdentifier,
-            windowTitle: reading.title, ocrText: reading.text,
-            idleSeconds: snapshot.idleSeconds, activeDuration: snapshot.activeDuration,
-            hour: Calendar.current.component(.hour, from: date)
-        )
+        func classify(idle: TimeInterval) -> PetScene {
+            AwarenessClassifier.classify(
+                appName: snapshot.appName, bundleIdentifier: snapshot.bundleIdentifier,
+                windowTitle: reading.title, ocrText: reading.text,
+                idleSeconds: idle, activeDuration: snapshot.activeDuration,
+                hour: Calendar.current.component(.hour, from: date)
+            )
+        }
+        let scene = classify(idle: idle)
         onSnapshot?(snapshot)
 
         let appChanged = snapshot.bundleIdentifier != lastDeliveredBundleIdentifier
@@ -573,9 +576,10 @@ final class AwarenessEngine {
             lastSceneChange = date
             onSceneChange?(scene)
         }
-        // Only now, so that the start of a call is still greeted. Whoever just listens
-        // for a long time counts as away, but has not left the call.
+        // Only now, so that the start of a call is still greeted. Whoever just listens for a
+        // long time counts as away, but has not left the call until another app is in front.
         if scene != .away { callIsInFront = scene == .meeting }
+        if scene == .away, appChanged { callIsInFront = classify(idle: 0) == .meeting }
         if callIsInFront { lastCallDate = date }
         return scene
     }
