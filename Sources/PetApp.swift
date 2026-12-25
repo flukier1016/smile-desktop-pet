@@ -859,7 +859,7 @@ final class PetController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         alert.informativeText = """
         默认模式只读取当前前台 App 的名称，不需要屏幕权限。
 
-        开启“本地屏幕 OCR”后，只有编程 App 和浏览器的前台窗口会被截取，在本机内存中识别文字；聊天、邮件、文档等其他 App 不截图。不保存截图和文字，不联网，不上传。
+        开启“本地屏幕 OCR”后，只有编程 App 和浏览器的前台窗口会被截取，在本机内存中识别文字。编程 App 包括 Codex、Claude 和 ChatGPT，浏览器只识别窗口顶部的一条。聊天、邮件、文档等其他 App 不截图。不保存截图和文字，不联网，不上传。
 
         你可以随时从菜单关闭 OCR，或在系统设置中撤销屏幕录制权限。
         """

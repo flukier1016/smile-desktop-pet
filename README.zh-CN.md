@@ -83,12 +83,13 @@
 
 ```text
 默认模式       前台 App 名称 / Bundle ID  →  本地分类  →  状态
-可选 OCR       当前前台窗口截图            →  Vision 内存识别  →  状态
+可选 OCR       编程 App 和浏览器的窗口     →  Vision 内存识别  →  状态
 不会发生       保存截图 / 保存文字 / 上传 / 遥测 / 广告
 ```
 
-OCR 默认关闭，只有用户主动开启后才请求屏幕录制权限。随时可以在控制中心关闭，
-或在系统设置中撤销权限。详见 [PRIVACY.md](PRIVACY.md) 与
+OCR 默认关闭，只有用户主动开启后才请求屏幕录制权限。编程 App 识别整个窗口（包括
+Codex、Claude 和 ChatGPT 里的对话），浏览器只识别窗口顶部的一条，其他 App 不截图。
+随时可以在控制中心关闭，或在系统设置中撤销权限。详见 [PRIVACY.md](PRIVACY.md) 与
 [SECURITY.md](SECURITY.md)。
 
 ## Codex 肉鱼皮肤

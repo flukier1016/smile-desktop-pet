@@ -51,7 +51,7 @@ To package the documented release, run `./scripts/package-release.sh`. See the s
 
 ## Privacy and permissions
 
-By default, scene detection uses the frontmost app name and bundle identifier. OCR is off by default. When enabled, it requests screen-recording permission and uses Apple Vision in memory to read the frontmost window of a coding app or the address bar of a browser. Other apps are not captured; images and recognized text are discarded. Disable it in the control center or revoke permission in System Settings. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+By default, scene detection uses the frontmost app name and bundle identifier. OCR is off by default. When enabled, it requests screen-recording permission and uses Apple Vision in memory to read the frontmost window of a coding app, which includes conversations in Codex, Claude, and ChatGPT. In a browser, it reads only the strip at the top of the window with the address, the tab titles, and the bookmarks. Other apps are not captured; images and recognized text are discarded. Disable it in the control center or revoke permission in System Settings. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ## Optional Codex skin
 
