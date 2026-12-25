@@ -73,9 +73,8 @@ enum CodexSkinConfig {
     /// backup, the values that the skin replaced are unknown, so Codex uses its own.
     static func restore(_ source: String, from backup: String?) throws -> String {
         // Version 1.4.1 also took a backup when the skin was there already.
-        guard let backup = try backup.map({ try restore($0, from: nil) }) ?? (isInstalled(in: source) ? "" : nil) else {
-            return source
-        }
+        if let copy = backup, try isInstalled(in: copy) { return try restore(source, from: restore(copy, from: nil)) }
+        guard let backup = try backup ?? (isInstalled(in: source) ? "" : nil) else { return try withoutPet(source) }
         if let applied = try? apply(to: backup), applied == source { return backup }
         let original = try parse(backup)
         var statements = try parse(source)
@@ -101,12 +100,21 @@ enum CodexSkinConfig {
         return text(statements)
     }
 
-    /// Nobody else has these colors or this pet, but many people have a dark theme.
+    /// Nobody else has these colors, but many people have a dark theme.
     private static func isInstalled(in source: String) throws -> Bool {
-        let own = skin.flatMap(\.values).filter { $0.value.hasPrefix("\"#") || $0.value.hasPrefix("\"custom:") }
+        let colors = skin.flatMap(\.values).filter { $0.value.hasPrefix("\"#") }
         return try parse(source).contains { statement in
-            own.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
+            colors.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
         }
+    }
+
+    /// Without the colors, somebody may have chosen the pet by hand. Its files are about to go.
+    private static func withoutPet(_ source: String) throws -> String {
+        var statements = try parse(source)
+        guard let index = pair("selected-avatar-id", in: ["desktop"], of: statements),
+              isSame(statements[index].value, "\"custom:xiaoxiao\"") else { return source }
+        statements.remove(at: index)
+        return text(statements)
     }
 
     /// Version 1.4.1 overlooked the header of a [[list]] below one of the tables, and

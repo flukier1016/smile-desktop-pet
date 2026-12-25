@@ -89,9 +89,14 @@ enum CodexSkinTests {
             let left = "[desktop]\nappearanceTheme = \"dark\"\n\n[desktop.appearanceDarkChromeTheme]\naccent = \(value)\n"
             expectEqual(restore(left, from: nil), "", "One color is enough to know that the skin is there. Tables that are empty then go, too")
         }
-        for own in ["", "[desktop]\nappearanceTheme = \"dark\"\n", "[desktop]\nselected-avatar-id = \"custom:cat\"\n"] {
+        for own in ["", "model = \"x\"", "[desktop]\nappearanceTheme = \"dark\"\n", "[desktop]\nselected-avatar-id = \"custom:cat\"\n"] {
             expectEqual(restore(own, from: nil), own, "Without the skin, a dark theme is the person's own choice")
         }
+        let chosen = "[desktop]\nappearanceTheme = \"dark\"\nselected-avatar-id = \"custom:xiaoxiao\"\n"
+        expectEqual(restore(apply(chosen), from: chosen), chosen, "Somebody chose the pet before, so nothing of this backup is the skin's")
+        expectEqual(restore(chosen, from: nil), "[desktop]\nappearanceTheme = \"dark\"\n", "Without its colors, only the pet can be the skin's")
+        let list = "[desktop]\nselected-avatar-id = \"custom:xiaoxiao\"\n\n[[themes]]\ncontrast = 62\n"
+        expectEqual(restore(list, from: nil), "[desktop]\n\n[[themes]]\ncontrast = 62\n", "And a list was not written by version 1.4.1")
         // Version 1.4.1 took a backup of the installed skin when its first backup was gone.
         let useless = apply(backup).replacingOccurrences(of: "contrast = 62", with: "contrast = 70")
         expectEqual(
