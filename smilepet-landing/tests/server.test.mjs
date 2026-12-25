@@ -11,11 +11,11 @@ import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { createStaticServer } from '../server.mjs'
 
-let directory, server, port
+let directory, server, port, isReady
 const html = '<h1>肉鱼桌宠</h1>'.repeat(200)
 const javascript = 'console.log("SmilePet");'.repeat(200)
 
-before(async () => {
+const start = async () => {
   directory = await mkdtemp(join(tmpdir(), 'smilepet-server-'))
   await mkdir(join(directory, 'assets'))
   await writeFile(join(directory, 'index.html'), html)
@@ -25,8 +25,11 @@ before(async () => {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   port = server.address().port
-})
+}
+before(() => isReady = start())
 after(async () => {
+  // Node does not wait for it if no test has the name that somebody asked for.
+  await isReady
   await new Promise((resolve) => server.close(resolve))
   await rm(directory, { recursive: true })
 })

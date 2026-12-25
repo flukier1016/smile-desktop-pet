@@ -38,12 +38,16 @@ test('production JavaScript stays under 16 KiB without shipping the template run
     `JavaScript budget exceeded: ${sizes.join(', ')} bytes`)
 })
 
-test('the rules for small screens reach older browsers, too', async () => {
+test('older browsers can use the styles, too', async () => {
   const assets = new URL('../dist/assets/', import.meta.url)
   const files = (await readdir(assets)).filter((file) => file.endsWith('.css'))
   const styles = (await Promise.all(files.map((file) => readFile(new URL(file, assets), 'utf8')))).join('')
   assert.match(styles, /@media \(max-width:640px\)/)
   assert.doesNotMatch(styles, /@media[^{]*[<>]/, 'Safari 16.3, Chrome 103, and older ones skip everything behind (width <= 640px)')
+  const mixed = /border-right-color: ?color-mix\(/
+  assert.match(styles, mixed)
+  assert.doesNotMatch(styles.replace(/@supports ?\(color: ?color-mix\([^{]*\{[^{}]*\{[^{}]*\}\s*\}/g, ''), mixed,
+    'Safari 16.1, Chrome 110, and older ones draw it in the color of the text')
 })
 
 test('the example scenes show and say what the app does', async () => {
