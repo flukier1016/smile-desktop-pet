@@ -73,7 +73,8 @@ export function startLanding() {
   motionToggle.addEventListener('click', () => {
     isPaused = !isPaused
     motionToggle.setAttribute('aria-pressed', String(isPaused))
-    text('.motion-toggle span', isPaused ? 'PAUSED' : 'LIVE')
+    motionToggle.title = isPaused ? '继续播放动画' : '暂停动画'
+    text('.motion-state', isPaused ? 'PAUSED' : 'LIVE')
     sync()
   }, { signal })
 

@@ -223,15 +223,16 @@ test('a scene changes everywhere at once', options, async (context) => {
 
 test('everything that moves can be paused', options, async (context) => {
   const { call, run } = await open(context)
-  const label = () => document.querySelector('.motion-toggle span').textContent
+  const nameOfButton = async () => (await call('Accessibility.getFullAXTree')).nodes
+    .find((node) => node.role?.value === 'button' && node.name.value.includes('动画')).name.value
   await run(startClock)
   await until(async () => (await run(moving)).length > 0, 'the first animations')
-  assert.equal(await run(label), 'LIVE')
+  assert.equal(await nameOfButton(), 'LIVE 暂停动画')
   assert.notEqual(await tilt(call, run), '0deg', 'The picture follows the mouse')
   await run(click, '.motion-toggle')
   await until(async () => (await run(moving)).length === 0, 'the animations to pause')
-  assert.equal(await run(label), 'PAUSED')
-  assert.equal(await run(() => document.querySelector('.motion-toggle').ariaPressed), 'true')
+  assert.equal(await nameOfButton(), 'PAUSED 暂停动画')
+  assert.deepEqual(await run(() => [document.querySelector('.motion-toggle').ariaPressed, document.querySelector('.motion-toggle').title]), ['true', '继续播放动画'])
   assert.equal(await tilt(call, run), '0deg', 'The picture must not follow the mouse during a pause')
   const scene = await run(shownScene)
   await run(show, '.progress-track')
@@ -346,13 +347,79 @@ test('the cards around the pet keep clear of each other, and nothing shines thro
   }
 })
 
+test('the navigation never covers what has the focus', options, async (context) => {
+  const { run } = await open(context, { reducedMotion: true })
+  const covered = await run(async () => {
+    const nav = document.querySelector('.nav-shell').getBoundingClientRect()
+    const found = []
+    for (const element of document.querySelectorAll('main a, main button')) {
+      if (element.closest('.nav-shell') || !element.checkVisibility({ visibilityProperty: true })) continue
+      // As far down as it takes to put it right below the navigation.
+      window.scrollBy(0, element.getBoundingClientRect().top - nav.top)
+      element.focus()
+      await new Promise((done) => requestAnimationFrame(done))
+      const { top, bottom } = element.getBoundingClientRect()
+      if (top < nav.bottom || bottom > innerHeight) found.push(element.textContent)
+      element.blur()
+    }
+    return found
+  })
+  assert.deepEqual(covered, [])
+})
+
+test('whoever uses the keyboard sees where they are (WCAG 2.4.13)', options, async (context) => {
+  const { call, run } = await open(context, { reducedMotion: true })
+  const canvas = await open(context, { url: 'about:blank' })
+  await call('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const press = async (type) => call('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  const take = async (box) => (await call('Page.captureScreenshot', { clip: { ...box, scale: 1 } })).data
+  const names = []
+  const unclear = []
+  for (;;) {
+    await press('rawKeyDown')
+    await press('keyUp')
+    const target = await run(() => {
+      const { activeElement } = document
+      if (activeElement === document.body) return null
+      const { x, y, width, height } = activeElement.getBoundingClientRect()
+      const [left, top] = [Math.floor(x + scrollX) - 9, Math.floor(y + scrollY) - 9]
+      return {
+        name: activeElement.textContent, needed: 4 * (width + height) - 16,
+        box: { x: left, y: top, width: Math.ceil(width) + 18, height: Math.ceil(height) + 18 },
+      }
+    })
+    if (!target) break
+    names.push(target.name)
+    const withFocus = await take(target.box)
+    await run(() => document.activeElement.blur())
+    const changed = await canvas.run(async (...pictures) => {
+      const [one, other] = await Promise.all(pictures.map(async (picture) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${picture}`
+        await image.decode()
+        const drawing = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')
+        drawing.drawImage(image, 0, 0)
+        const { data } = drawing.getImageData(0, 0, image.width, image.height)
+        const linear = (value) => value <= 10 ? value / 3294.6 : ((value / 255 + 0.055) / 1.055) ** 2.4
+        return Float64Array.from({ length: data.length / 4 }, (_, index) => 0.2126 * linear(data[index * 4])
+          + 0.7152 * linear(data[index * 4 + 1]) + 0.0722 * linear(data[index * 4 + 2]))
+      }))
+      return one.filter((light, index) => (Math.max(light, other[index]) + 0.05) / (Math.min(light, other[index]) + 0.05) >= 3).length
+    }, withFocus, await take(target.box))
+    if (changed < target.needed) unclear.push(`${target.name}: ${changed} of ${Math.ceil(target.needed)} pixels`)
+  }
+  assert.deepEqual(unclear, [])
+  assert.equal(names.length, await run(() => [...document.querySelectorAll('a, button')].filter((element) =>
+    element.checkVisibility({ visibilityProperty: true })).length), 'Every link and button must be reachable')
+})
+
 test('no text is cut off, at any width', options, async (context) => {
   const { resize, run } = await open(context, { reducedMotion: true })
   for (const width of [320, 360, 390, 640, 641, 820, 960, 961, 1000, 1180, 1181, 1366, 1920]) {
     await resize(width)
     const outside = await run(() => [...document.querySelectorAll('main *')].filter((element) => {
       const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-      if (!hasText || element.closest('.marquee, [aria-hidden=true]') || !element.checkVisibility()) return false
+      if (!hasText || element.closest('.marquee, [aria-hidden=true], .visually-hidden') || !element.checkVisibility()) return false
       const { left, right } = element.getBoundingClientRect()
       return left < -0.5 || right > innerWidth + 0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX === 'hidden'
     }).map((element) => `${element.className || element.localName}: ${element.textContent.slice(0, 20)}`))

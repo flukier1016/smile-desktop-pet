@@ -35,6 +35,8 @@
 
 html {
   scroll-behavior: smooth;
+  /* Neither a section nor what gets the focus may end up below the navigation. */
+  scroll-padding-top: 100px;
   background: var(--cream);
 }
 
@@ -474,6 +476,15 @@ main {
   border-radius: 8px;
   letter-spacing: inherit;
   cursor: pointer;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .motion-toggle:hover {
@@ -1021,6 +1032,11 @@ main {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: transparent;
   transition: color 180ms ease, background 180ms ease;
+}
+
+/* The console cuts off everything outside of it. */
+.scene-tabs button:focus-visible {
+  outline-offset: -4px;
 }
 
 .scene-tabs button::after {
@@ -3048,10 +3064,6 @@ html[data-motion="paused"] .progress-track i {
 /* Isolate section layout without changing anchor geometry or scroll height. */
 main > section:not(.hero-section) {
   contain: layout style;
-}
-
-section[id] {
-  scroll-margin-top: 100px;
 }
 
 html[data-motion="paused"] *,

@@ -92,9 +92,10 @@ function HeroStage() {
             <span />
           </div>
           <span className="window-title">ROUYU://COMPANION</span>
-          <button type="button" className="motion-toggle" aria-pressed="false" aria-label="暂停动画" title="暂停动画">
+          <button type="button" className="motion-toggle" aria-pressed="false" title="暂停动画">
             <i />
-            <span>LIVE</span>
+            <span className="motion-state">LIVE</span>
+            <span className="visually-hidden">暂停动画</span>
             <Pause className="when-running" size={11} />
             <Play className="when-paused" size={11} />
           </button>
