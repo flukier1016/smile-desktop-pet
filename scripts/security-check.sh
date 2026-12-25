@@ -10,6 +10,15 @@ trap 'rm -f "$file_list"' EXIT
 git ls-files -z --cached --others --exclude-standard > "$file_list"
 [[ -s "$file_list" ]] || { echo "No files to check." >&2; exit 1; }
 
+# grep says 1 for "not found" and more if it could not read everything. Only the first
+# one is a clean result.
+found() {
+  local result=0
+  LC_ALL=C grep -E -n "$@" || result=$?
+  (( result <= 1 )) || { echo "Could not check every file." >&2; exit 1; }
+  return $result
+}
+
 failed=0
 scan_files=()
 while IFS= read -r -d '' tracked_path; do
@@ -50,19 +59,20 @@ openai_prefix='sk-'
 openai_pattern="${openai_prefix}(proj-|live-)?[A-Za-z0-9_-]{24,}"
 private_key_pattern='-----BEGIN[[:space:]][A-Z0-9[:space:]]*PRIVATE[[:space:]]KEY-----'
 
-if (( ${#scan_files[@]} > 0 )) && LC_ALL=C grep \
-  -E \
-  -i \
-  -n \
-  -e "$github_pattern" \
-  -e "$openai_pattern" \
-  -e "$private_key_pattern" -- "${scan_files[@]}"; then
+if found -i -e "$github_pattern" -e "$openai_pattern" -e "$private_key_pattern" -- "${scan_files[@]}"; then
   echo "Possible credential or private key found." >&2
   exit 1
 fi
 
-network_pattern='URLSession|NWConnection|NWPathMonitor|CFNetwork|WebSocket|import[[:space:]]+Network'
-if LC_ALL=C grep -R -E -n -e "$network_pattern" Sources; then
+# Frameworks that talk to a network, initializers that also load from a web address, and
+# ways to let another program do it.
+network_pattern='URLSession|URLConnection|URLDownload|CFNetwork|CFHTTP|CFSocket|CFStream|WebSocket|getaddrinfo'
+network_pattern+='|NW(Connection|Browser|Listener|PathMonitor)|WKWebView|MCSession|CKContainer'
+network_pattern+='|import[[:space:]]+(Network|WebKit|CloudKit|MultipeerConnectivity)'
+network_pattern+='|(^|[^A-Za-z.])(Data|NSData|String|NSString|NSDictionary|NSArray|NSImage|NSSound|XMLParser|AVPlayer)'
+network_pattern+='\((contentsOf|url):'
+network_pattern+='|(^|[^A-Za-z.])(Process|NSTask)\(|posix_spawn|popen\(|NSAppleScript|NSUserScriptTask'
+if found -R -e "$network_pattern" Sources; then
   echo "Network API found in app sources; update privacy and security review first." >&2
   exit 1
 fi

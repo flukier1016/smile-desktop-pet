@@ -23,3 +23,4 @@ xcrun --sdk macosx swiftc \
   -o "$BUILD_DIR/PetTests"
 "$BUILD_DIR/PetTests" "$PROJECT_DIR/Assets/pet.png" ${1:+"$1"}
 "$PROJECT_DIR/scripts/test-codex-skin.sh"
+"$PROJECT_DIR/scripts/test-security-check.sh"
