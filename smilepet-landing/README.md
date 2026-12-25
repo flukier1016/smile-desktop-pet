@@ -1,7 +1,7 @@
 # SmilePet Landing Page
 
 肉鱼桌宠的官方产品页，使用 React 作为构建时模板，TypeScript、Vite 和 Tailwind CSS 构建。
-线上直接发送静态 HTML 与约 5.4 KB 的交互脚本，不下载 React 运行时。
+线上直接发送静态 HTML 与约 5.5 KB 的交互脚本，不下载 React 运行时。
 
 ## 本地开发
 
