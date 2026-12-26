@@ -563,15 +563,22 @@ enum AwarenessClassifier {
 
     /// Where the line last names a result that nothing around it takes back.
     private static func statement(of result: NSRegularExpression, in line: String, unless excuses: [NSRegularExpression]) -> Int? {
-        result.matches(in: line, range: NSRange(line.startIndex..., in: line)).last { match in
-            let line = line as NSString, found = line.substring(with: match.range)
-            let marked = line.replacingCharacters(in: match.range, with: !found.contains(where: \.isNumber) ? "□" : found.contains(":") ? "◆" : "■")
-            let start = max(0, match.range.location - 120), end = min((marked as NSString).length, match.range.location + 120)
-            return !excuses.contains { excuse in
+        // One long line can name the same result a thousand times. Marking it on a
+        // mutable copy keeps that from rebuilding the whole line for every match.
+        let original = line as NSString
+        let marked = NSMutableString(string: line)
+        return result.matches(in: line, range: NSRange(line.startIndex..., in: line)).reversed().first { match in
+            let found = original.substring(with: match.range)
+            let mark = !found.contains(where: \.isNumber) ? "□" : found.contains(":") ? "◆" : "■"
+            marked.replaceCharacters(in: match.range, with: mark)
+            let start = max(0, match.range.location - 120), end = min(marked.length, match.range.location + 120)
+            let excused = excuses.contains { excuse in
                 excuse.firstMatch(
-                    in: marked, options: [.withoutAnchoringBounds, .withTransparentBounds], range: NSRange(location: start, length: end - start)
+                    in: marked as String, options: [.withoutAnchoringBounds, .withTransparentBounds], range: NSRange(location: start, length: end - start)
                 ) != nil
             }
+            marked.replaceCharacters(in: NSRange(location: match.range.location, length: (mark as NSString).length), with: found)
+            return !excused
         }?.range.location
     }
 
