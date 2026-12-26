@@ -228,7 +228,8 @@ enum AwarenessClassifierTests {
         "The build failed even though I fixed the import.", "All 24 tests pass now, but the build is still failing.",
         "tests/test_pet.py::test_layers FAILED                  [ 50%]", "Executed 3 out of 5 tests: 3 tests pass, 1 fails to build and 1 was skipped.",
         "Executed 5 out of 5 tests: 4 tests pass and 1 fails locally.", "4 tests pass and 1 fails 1ocally.", "Executed 2 out of 2 tests: 2 fail locally.",
-        "I ran it without the flag and the build failed", "I fixed the import. The build failed again.", "After 3 minutes the build failed", "Ran `npm test`: 2 tests failed"
+        "I ran it without the flag and the build failed", "I fixed the import. The build failed again.", "After 3 minutes the build failed", "Ran `npm test`: 2 tests failed",
+        "All checks have failed", "All checks failed", "The terminal process terminated with exit code: 1"
     ]
     private static let successes = [
         "通过: 24 失败: 0 跳过: 0", "通过 5 失败 0", "测试全部通过，", "构建成功，", "All tests still pass.", "功能测试和性能测试都通过了", "应用构建成功",
@@ -247,7 +248,9 @@ enum AwarenessClassifierTests {
         "修复了 2 个失败的测试，现在 24 个测试全部通过。", "不影响旧代码，测试全部通过", "共 24 个用例，全部通过", "构建成功", "构建完成", "已成功生成。", "I fixed the import, and now all 24 tests pass.",
         "No regressions: all 24 tests pass", "All tests passed!", "All checks passed!", "Test Succeeded", "Test Run Successful.", "Compiled successfully!",
         "Successfully built pet-1.0.tar.gz", "** ARCHIVE SUCCEEDED **", "✓ built in 1.20s", "INFO: Build completed successfully, 5 total actions", "[  PASSED  ] 5 tests.",
-        "ok  \tpet\t0.012s", "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.52s", "ok | 5 passed | ø failed (12ms)", "Failed o, Errors o, Passed 5"
+        "ok  \tpet\t0.012s", "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.52s", "ok | 5 passed | ø failed (12ms)", "Failed o, Errors o, Passed 5",
+        "Process finished with exit code 0", "Process completed with exit code 0", "The terminal process terminated with exit code: 0",
+        "All tests passed on CI", "Tests passed successfully", "All tests passed locally"
     ]
     private static let noResults = [
         "• Errors are logged to stderr", "• Failures are retried", "Failures: b and c",
@@ -281,6 +284,7 @@ enum AwarenessClassifierTests {
         "构建失败了吗？", "部署失败怎么办？", "报错了的话，看日志", "每次构建失败都会发通知", "报错、测试通过、表格、会议等 23 种状态", "结果是构建失败、测试失败或异常",
         "包括网络超时、构建失败。", "比如提交代码、测试通过。", "测试通过、表格和会议都认得", "等待所有测试通过",
         "Why the build failed", "Handle the case where the build failed.", "Did all tests pass?", "Have all 24 tests passed?", "Once all 24 tests pass, tag the release",
+        "Why did we get fatal error: unexpectedly found nil?", "I see why: error: cannot find 'x' in scope",
         "Make sure all 24 tests pass before you commit", "Wait until all 24 tests pass", "Merge only after all tests passed", "确保 24 个测试全部通过再提交",
         "测试通过后合并", "等测试全部通过再发布", "需要测试全部通过才能合并", "测试通过率 60%", "测试都通过了吗？", "测试还没有全部通过", "尚未部署成功",
         "比如构建失败", "构建失败提醒", "构建失败/部署失败", "Check that all tests passed.", "Goal: all tests passed",
@@ -370,6 +374,11 @@ enum AwarenessClassifierTests {
             ("Some checks were not successful\n1 cancelled, 0 failing, 3 successful, 0 skipped, and 0 pending checks", .coding),
             // A failure that somebody explains hides older results: it is not clear how it ended.
             ("All 24 tests passed.\nI see why 2 tests failed: the time zone.", .coding), ("测试全部通过。\n构建失败了吗？", .coding),
+            ("All checks have passed\nAll checks have failed", .debugging),
+            ("All tests passed\nThe terminal process terminated with exit code: 1", .debugging),
+            ("Build failed\nProcess finished with exit code 0", .success),
+            ("Build failed\nAll tests passed on CI", .success),
+            ("All 24 tests passed.\nWhy did we get fatal error: unexpectedly found nil?", .coding),
             ("测试全部通过。\n如果构建失败，看日志。", .success), ("All 24 tests passed.\nFixed 2 failing tests", .success),
             ("✖ 5 problems (2 errors, 3 warnings)\n  0 errors and 3 warnings potentially fixable with the `--fix` option.", .debugging),
             ("2 tests failed\nI've fixed the import. All 24 tests pass.", .success), ("All tests passed\nI'm sorry, the build failed again.", .debugging),

@@ -325,7 +325,7 @@ enum AwarenessClassifier {
     private static let breakdown = regex([
         ":[0-9]+: ?(?:fatal )?error:", "\\([0-9]+(?:, ?[0-9]+)?\\): ?(?:fatal )?error\\b", "\\berror ?\\[e[0-9@]+\\]?:", "\\berror (?:ts|cs)[0-9]+:",
         "\\berror: ?(?:could not|cannot|failed|no such|unable|aborting|fatalerror)\\b", "\(start)error: ?.*\\b(?:failed|exited)\\b",
-        "\\berror during build\\b", "\\blinker command failed\\b", "\\b(?:command failed|process (?:completed|finished)) with exit code \\W{0,3}\(some)",
+        "\\berror during build\\b", "\\blinker command failed\\b", "\\b(?:command failed|process (?:completed|finished|terminated)) with exit code:? \\W{0,3}\(some)",
         "\\bfatal: ?(?! ?(?:true|false|nil|null|bool(?:ean)?)\\b)", "\\bfatal error:", "\\bsegmentation fault\\b",
         "\\btraceback ?[(il|]? ?most recent", "\\bexception in thread\\b", "\\bpanicked at\\b", "\\bpanic: ?runtime error\\b",
         "\\b(?:uncaught|unhandled) \\w*(?:exception|error)\\b", "\\bno module named\\b", "\\bcompilation failure\\b",
@@ -358,6 +358,7 @@ enum AwarenessClassifier {
         "(?<![\\w-])(?:failed|failures|errors)(?::\\s*\(some)| \(some)\(stop))",
         "(?<=\\band |, )\(some) fails? (?:[l1]ocally|remotely|to build)\\b", "(?<=, )\(some) remaining(?=\\))",
         "\\b(?:build|compilation|tests?|deployment) \(still)*failed\\b(?! out of)", "\\bfailed to compile\\b", "报错(?:了|: ?\\S)",
+        "\(sentence)(?:(?:and|now|then|finally|also|so now),? ){0,2}all (?:the )?(?:tests|checks|specs) \(auxiliary)fail(?:ed)?\\b",
         "\(some) (?:tests?|checks?|examples?|specs?|suites?) \(still)+fail(?:ed|ing)?\\b", "\\b(?:build|compilation|tests?|deployment) (?:\(still)+failing|still fails?)\\b",
         "\\bbuild (?:completed|finished) (?:with (?:(?:\(some) )?(?:errors?|failures?)\\b|exit code \(some))|unsuccessfully\\b)",
         "(?:编译|构建|部署|打包)完成,? ?(?:但|不过)(?:[是还仍]|仍然)*(?:有|存在|出现)[^,。]{0,6}(?:错误|报错)",
@@ -379,6 +380,7 @@ enum AwarenessClassifier {
         "\\bran \(some) tests? in [0-9]", "\\bok ?\\(\(some) tests?,", "\(start)ok\\s+\\S+\\s*(?:[0-9.]+s\\b|\\(cached\\))",
         "失败(?:数|用例|测试)?:?\\s*\(none)", "\(none) ?(?:个|项|条)?(?:测试|用例|检查)?失败", "\(none) ?个错误",
         "\\bbuild (?:(?:now |finally )?succeeded|now succeeds|succeeds now|finished (?:successfully|with exit code \(none))|success(?:ful)?(?= in [0-9]|\\s*(?:[^\\w\\s/]|$)))",
+        "\\bprocess (?:completed|finished|terminated) with exit code:? \\W{0,3}\(none)",
         "\\bbuild completed?(?= successfully\\b| in [0-9]| with (?:[0-9]+ )?warnings?\\b|\\s*(?:[^\\w\\s/,]|,(?! [a-z]+ing\\b)|$))",
         "\\bbuilt in [0-9.]+ ?m?s\\b", "\\btests? succeeded\\b", "\\btest run successful\\b", "\\b100% tests passed\\b", "\\*\\* [a-z ]+ succeeded",
         "(?-i:\\bPASSED\\s*[\\])|JIl]?)\\s*\(some) tests?\\b", "\\bfinished.{0,60}target ?\\( ?s\\) in [0-9]",
@@ -399,7 +401,7 @@ enum AwarenessClassifier {
     private static let auxiliary = "(?:(?:now|still|have|are) )*"
     /// Behind these words comes what somebody does, thinks, or says.
     private static let subject = "(?:i|you|he|she|it|we|they|this|that|who|half|any|zero|hardly|few|fewer|of|\(doubtful)|no|not|never|if|when|whenever|once|after|before|without|echo|print|return)\\b"
-    private static let over = "(?=\\s*(?:$|[^\\w\\s/]|now\\b|again\\b|in [0-9]|after [0-9]|on the first\\b|with (?:no |[0-9]+ )?warnings?\\b|[0-9]))"
+    private static let over = "(?=\\s*(?:$|[^\\w\\s/]|now\\b|again\\b|in [0-9]|after [0-9]|on the first\\b|on ci\\b|locally\\b|successfully\\b|with (?:no |[0-9]+ )?warnings?\\b|[0-9]))"
     private static let ended = "(?=了?\\s*(?:$|[^\\w\\s/]|后已|100 ?%|[0-9.]+ ?(?:m?s\\b|秒|分)|[a-z]|耗时|用时|共|总|请|已|要))"
     private static let everything = regex(allPassed, .caseInsensitive)
 
@@ -443,7 +445,7 @@ enum AwarenessClassifier {
 
     /// It did happen, but somebody explains it, asks about it, or says that it is repaired.
     private static let pastFailure = excuse([
-        "(?:\\b(?:why|where|previously)\\b|怎么(?!又)|为什么|为何)\(near)▣", "▣(?!\(near)(?:我|\\b(?:me|I|you)\\b))\(near)(?:吗|怎么办|[?])",
+        "(?:\\b(?:why|where|previously)\\b|怎么(?!又)|为什么|为何):? ?\(near)▣", "▣(?!\(near)(?:我|\\b(?:me|I|you)\\b))\(near)(?:吗|怎么办|[?])",
         "(?:之前|原来|先前|上次)(?:[的有会曾 ]|一直|经常|老是|总是?)*▣", "(?:\\bfix(?:ing)?\\b|修[复好掉正]|解决|处理|排查)\(fillers)▣",
         "▣(?:(?!\\b(?:again|after|though|although|not|will|should|be|get|want|need)\\b|[没未待将会要需请])[^。;!?\\t.])*"
             + "(?:(?:已经?|现已|都|全部|均|刚|并)\(repaired)|\(repaired)[了完]|\\b(?:fixed|resolved|gone|now pass|pass now)\\b)"
@@ -487,7 +489,7 @@ enum AwarenessClassifier {
             guard matches(line, keyword), passed == nil || !line.contains(" › ") else { continue }
             line = misreadZero.stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "0")
             let failed = max(
-                statement(of: breakdown, in: line, unless: [isCode]) ?? -1, statement(of: failure, in: line, unless: [noFailure, pastFailure]) ?? -1
+                statement(of: breakdown, in: line, unless: [isCode, pastFailure]) ?? -1, statement(of: failure, in: line, unless: [noFailure, pastFailure]) ?? -1
             )
             if failed > statement(of: everything, in: line, unless: [noSuccess]) ?? -1 {
                 guard let passed else { return .debugging }
@@ -495,7 +497,8 @@ enum AwarenessClassifier {
             }
             guard statement(of: success, in: line, unless: [noSuccess]) != nil else {
                 // It may be older or newer than the results above it.
-                if passed == nil, statement(of: failure, in: line, unless: [noFailure]) != nil { return nil }
+                if passed == nil, statement(of: failure, in: line, unless: [noFailure]) != nil
+                    || statement(of: breakdown, in: line, unless: [isCode]) != nil { return nil }
                 continue
             }
             if passed != nil, matches(line, project) { continue }
