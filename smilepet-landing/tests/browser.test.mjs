@@ -203,9 +203,9 @@ const cutOff = () => [...document.querySelectorAll('main *')].filter((element) =
   for (let box = element; box !== document.body; box = box.parentElement) {
     if (getComputedStyle(box).overflowY === 'visible') continue
     const edge = box.getBoundingClientRect()
-    // The letters fill about three fifths of the height.
+    // Headlines on this page are nearly as tall as their line, so the whole line counts.
     if (lines.some((line) => line.left < edge.left - 1 || line.right > edge.right + 1
-      || line.top + line.height / 5 < edge.top || line.bottom - line.height / 5 > edge.bottom)) return true
+      || line.top < edge.top - 1 || line.bottom > edge.bottom + 1)) return true
   }
   return false
 }).map((element) => `${element.className || element.localName}: ${element.textContent.slice(0, 20)}`)
@@ -635,11 +635,16 @@ test('in the colors of the system, too, the chosen scene and the bar show, and e
   /** How much of each headline is letters, in pixels. */
   const letters = async () => {
     const found = []
-    for (const { name, box } of await run(() => [...document.querySelectorAll('main h1, main h2')].map((headline) => {
-      const { x, y, width, height } = headline.getBoundingClientRect()
-      return { name: headline.textContent, box: { x: x + scrollX, y: y + scrollY, width, height } }
-    }))) {
-      const { data } = await call('Page.captureScreenshot', { captureBeyondViewport: true, clip: { ...box, scale: 1 } })
+    const names = await run(() => [...document.querySelectorAll('main h1, main h2')].map((headline) => headline.textContent))
+    for (const name of names) {
+      // A picture taken past the viewport keeps the page colors, even in the colors of the system.
+      const box = await run((text) => {
+        const headline = [...document.querySelectorAll('main h1, main h2')].find((item) => item.textContent === text)
+        headline.scrollIntoView({ block: 'center', behavior: 'instant' })
+        const { x, y, width, height } = headline.getBoundingClientRect()
+        return { x: x + scrollX, y: y + scrollY, width, height }
+      }, name)
+      const { data } = await call('Page.captureScreenshot', { clip: { ...box, scale: 1 } })
       found.push({ name, pixels: await canvas.run(async (picture) => {
         const image = new Image()
         image.src = `data:image/png;base64,${picture}`
@@ -674,6 +679,8 @@ test('in the colors of the system, too, the chosen scene and the bar show, and e
     return [...new Set([sample, ...document.querySelectorAll('main :is(h1, h2), main :is(h1, h2) *')].map((element) => getComputedStyle(element).color))]
   })
   assert.deepEqual(colors, [], `Every headline has the color ${plain}`)
+  assert.deepEqual(await run(() => [...new Set([...document.querySelectorAll('main h1, main h2')].map((element) => getComputedStyle(element).forcedColorAdjust))]), ['none'],
+    'Each headline keeps its own painting, so the next line cannot cover it')
   const [chosen, marker, bar] = await run(() => {
     const sample = document.body.appendChild(document.createElement('i'))
     sample.style.background = 'Highlight'
