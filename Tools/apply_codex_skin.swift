@@ -74,16 +74,24 @@ enum CodexSkinConfig {
     static func restore(_ source: String, from backup: String?) throws -> String {
         guard let backup = try backup ?? (isInstalled(in: source) ? "" : nil) else { return try withoutPet(source) }
         // Version 1.4.1 also took a backup when the skin was there already.
-        return try takeBack(source, from: isInstalled(in: backup) ? takeBack(backup, from: "") : backup)
+        // Those copies stay in the backup even after a later install writes the keys
+        // into the table itself, so the backup is what still names them.
+        let copied = try parse(backup)
+        let leftovers = misplaced(in: copied).map { copied[$0] }
+        return try takeBack(source, from: isInstalled(in: backup) ? takeBack(backup, from: "") : backup, leftovers: leftovers)
     }
 
-    private static func takeBack(_ source: String, from backup: String) throws -> String {
+    private static func takeBack(_ source: String, from backup: String, leftovers: [Statement] = []) throws -> String {
         if let applied = try? apply(to: backup), applied == source { return backup }
         let original = try parse(backup)
         var statements = try parse(source)
-        let known = misplaced(in: original).map { original[$0].kind }
-        for index in misplaced(in: statements).reversed() where !known.contains(statements[index].kind) {
-            statements.remove(at: index)
+        let known = misplaced(in: original)
+        let loose = misplaced(in: statements)
+        for index in statements.indices.reversed() where loose.contains(index) || leftovers.contains(where: {
+            statements[index].kind == $0.kind && isSame(statements[index].value, $0.value)
+        }) {
+            let already = known.contains { original[$0].kind == statements[index].kind && isSame(original[$0].value, statements[index].value) }
+            if !already, inOverlookedRegion(index, of: statements) { statements.remove(at: index) }
         }
         for (table, values) in skin.reversed() {
             for (key, value) in values {
@@ -103,14 +111,29 @@ enum CodexSkinConfig {
         return text(statements)
     }
 
-    /// Many people have a dark theme, but nobody else has these colors in these places.
+    /// Many people have a dark theme, and one of these colors can be theirs as well.
+    /// The theme names are the skin's own. Two of its colors, or one beside the pet,
+    /// say the same. A single color does not.
     private static func isInstalled(in source: String) throws -> Bool {
         let statements = try parse(source)
+        let written = statements.filter(\.isPair)
+        if written.contains(where: { statement in
+            skin[0].values.contains { key, value in
+                (key == "appearanceLightCodeThemeId" || key == "appearanceDarkCodeThemeId")
+                    && statement.kind == .pair([key]) && isSame(statement.value, value)
+            }
+        }) { return true }
         let places = skin.flatMap { table, values in values.compactMap { pair($0.key, in: table, of: statements) } }
         let colors = skin.flatMap(\.values).filter { $0.value.hasPrefix("\"#") }
-        return (places + misplaced(in: statements)).map { statements[$0] }.contains { statement in
-            colors.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
+        func colored(_ index: Int) -> Bool {
+            colors.contains { statements[index].kind == .pair([$0.key]) && isSame(statements[index].value, $0.value) }
         }
+        let placed = places.filter(colored).count, loose = misplaced(in: statements).filter(colored).count
+        let pet = pair("selected-avatar-id", in: ["desktop"], of: statements).map {
+            isSame(statements[$0].value, "\"custom:xiaoxiao\"")
+        } ?? false
+        // A color under a header the skin does not own counts only beside a color in its own table.
+        return placed >= 2 || (pet && placed >= 1) || (placed >= 1 && loose >= 1)
     }
 
     /// Without the colors, somebody may have chosen the pet by hand. Its files are about to go.
@@ -123,17 +146,33 @@ enum CodexSkinConfig {
     }
 
     /// Version 1.4.1 overlooked the header of a [[list]], and one with a comment behind it. What
-    /// was missing in a table above such a header, it wrote below it.
+    /// was missing in a table above such a header, it wrote below it. A key that table already
+    /// has belongs to whoever wrote it later.
     private static func misplaced(in statements: [Statement]) -> [Int] {
         var missing: [(key: String, value: String)] = [], isOverlooked = false
         return statements.indices.filter { index in
             let statement = statements[index]
             if statement.isHeader {
                 isOverlooked = statement.isListHeader || !statement.after.allSatisfy(\.isWhitespace)
-                if !isOverlooked { missing = skin.first { statement.kind == .table($0.table) }?.values ?? [] }
+                if !isOverlooked, case .table(let table) = statement.kind {
+                    missing = (skin.first { $0.table == table }?.values ?? []).filter { pair($0.key, in: table, of: statements) == nil }
+                } else if !isOverlooked {
+                    missing = []
+                }
             }
             return isOverlooked && missing.contains { statement.kind == .pair([$0.key]) && isSame(statement.value, $0.value) }
         }
+    }
+
+    /// The pairs after a header version 1.4.1 could not see, up to the next header it could.
+    private static func inOverlookedRegion(_ index: Int, of statements: [Statement]) -> Bool {
+        var overlooked = false
+        for cursor in statements.indices where cursor <= index {
+            if statements[cursor].isHeader {
+                overlooked = statements[cursor].isListHeader || !statements[cursor].after.allSatisfy(\.isWhitespace)
+            }
+        }
+        return overlooked && statements[index].isPair
     }
 
     /// Codex may have saved the same value with the other kind of quotes.

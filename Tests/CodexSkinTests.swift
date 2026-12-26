@@ -88,8 +88,34 @@ enum CodexSkinTests {
         )
         for value in ["\"#E15A4F\"", "'#E15A4F'"] {
             let left = "[desktop]\nappearanceTheme = \"dark\"\n\n[desktop.appearanceDarkChromeTheme]\naccent = \(value)\n"
-            expectEqual(restore(left, from: nil), "", "One color is enough to know that the skin is there. Tables that are empty then go, too")
+            expectEqual(restore(left, from: nil), left, "One color alone can be the person's own, so it stays")
+            let named = left.replacingOccurrences(
+                of: "appearanceTheme = \"dark\"\n",
+                with: "appearanceTheme = \"dark\"\nappearanceLightCodeThemeId = \"rose-pine-dawn\"\n"
+            )
+            expectEqual(restore(named, from: nil), "", "The theme name of the skin is enough. Tables that are empty then go, too")
         }
+        let own = """
+            model = "keep"
+
+            [desktop]
+            appearanceTheme = "dark"
+
+            [desktop.appearanceDarkChromeTheme]
+            accent = "#E15A4F"
+            contrast = 40
+
+            """
+        expectEqual(restore(apply(own), from: own), own, "A color the person already had must come back")
+        expectEqual(restore(own, from: nil), own, "And without a backup it must stay, because the skin was never there")
+        var recolored = apply("model = \"keep\"\n\n[desktop]\nappearanceTheme = \"light\"\n")
+        for color in ["#E15A4F", "#FFF8F0", "#25211F", "#54B79D", "#FF735F", "#72AEB7", "#C4473D", "#3A2B29", "#FFF8EF", "#2F8F78", "#D95D4F", "#3E8292"] {
+            recolored = recolored.replacingOccurrences(of: color, with: "#111111")
+        }
+        let kept = restore(recolored, from: nil)
+        expect(kept.contains("#111111") && !kept.contains("rose-pine") && !kept.contains("xiaoxiao") && !kept.contains("contrast = 62"),
+               "Colors somebody changed stay, and the rest of the skin goes: \(kept)")
+        expect(!restore(recolored, from: recolored).contains("rose-pine"), "A backup that still names the skin must not bring it back")
         for own in ["", "model = \"x\"", "[desktop]\nappearanceTheme = \"dark\"\n", "[desktop]\nselected-avatar-id = \"custom:cat\"\n"] {
             expectEqual(restore(own, from: nil), own, "Without the skin, a dark theme is the person's own choice")
         }
@@ -132,6 +158,13 @@ enum CodexSkinTests {
         let backupWithSkin = restore(mixed, from: nil)
         expect(!backupWithSkin.contains("#25211F"), "Without a backup, the values in the wrong place must go, too")
         expectEqual(restore(apply(mixed), from: mixed), backupWithSkin, "A backup with the skin in the wrong place must not bring it back")
+
+        let noted = "[desktop.appearanceDarkChromeTheme]\naccent = \"#000000\"\n\n[mine] # notes\naccent = \"#E15A4F\"\ncontrast = 62\n"
+        expectEqual(restore(noted, from: nil), noted, "A key under a header with a comment is not the skin's")
+        let listed = "[desktop.appearanceDarkChromeTheme]\naccent = \"#000000\"\n\n[[palette]]\naccent = \"#E15A4F\"\ncontrast = 62\n"
+        expectEqual(restore(listed, from: nil), listed, "And neither is a key under a list")
+        let later = apply("[desktop]\nappearanceTheme = \"light\"\n") + "\n[mine] # notes\nskill = \"#3E8292\"\n"
+        expect(restore(later, from: nil).contains("skill = \"#3E8292\""), "A key added after the skin stays when the skin goes")
     }
 
     /// Somebody may like one of the colors, or have made a theme from them.
