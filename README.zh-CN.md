@@ -10,7 +10,7 @@
 
 **会看场景、会接话、还能被你慢慢养熟的原生 macOS 桌面搭子。**
 
-[下载最新版](../../releases/latest) · [使用手册](MANUAL.md) · [English](README_EN.md) · [参与贡献](CONTRIBUTING.md)
+[下载最新版](../../releases/latest) · [使用手册](MANUAL.md) · [English](README.md) · [参与贡献](CONTRIBUTING.md)
 
 [![Latest release](https://img.shields.io/github/v/release/flukier1016/smile-desktop-pet?display_name=tag&style=flat-square)](../../releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/flukier1016/smile-desktop-pet/build.yml?branch=main&style=flat-square&label=build)](../../actions/workflows/build.yml)
@@ -35,7 +35,7 @@
 - **不打扰**：迷你／标准／大只三档，支持 Option 滚轮微调、鼠标穿透和安静模式。
 - **够放心**：无账号、无广告、无遥测、无网络请求，不保存截图或 OCR 文字。
 - **双架构**：一个安装包同时支持 Apple Silicon 与 Intel Mac。
-- **可访问**：支持键盘焦点、VoiceOver 语义和系统“减少动态效果”。
+- **可访问**：支持键盘焦点、VoiceOver 语义和系统“减弱动态效果”。
 
 <p align="center">
   <img src="docs/media/control-center.png" width="680" alt="肉鱼桌宠原生控制中心">
@@ -52,15 +52,15 @@
 | 戳一下、散步、庆祝 | 随时互动并继续积累经验 |
 | 经验升级 | 解锁“熟悉同桌”“默契拍档”“桌面知己”等称号 |
 
-第一次启动 v1.4.1 会直接展示陪伴页。成长数据使用 macOS 用户偏好保存在本机，
+第一次启动会直接展示陪伴页。成长数据使用 macOS 用户偏好保存在本机，
 不需要账号，也不会联网同步。
 
 ## 三分钟上手
 
 1. 打开 [Releases](../../releases/latest)，下载
    `SmilePet-v1.4.1-macos-universal.dmg`。
-2. 把“肉鱼桌宠”拖到“应用程序”。
-3. 第一次启动时，在 Finder 右键 App，选择“打开”并确认。
+2. 把“肉鱼桌宠”拖到“应用程序”（v1.4.1 里仍显示为“笑笑桌宠”）。
+3. 双击启动。第一次会被 macOS 拦下，请到“系统设置 → 隐私与安全性”里点“仍要打开”。
 4. 在首次出现的控制中心完成一项互动，或点击菜单栏笑脸随时再次打开。
 
 当前 Release 使用临时签名，尚未 Apple 公证。请只从本仓库官方 Release 下载，
@@ -77,18 +77,19 @@
 | 生活 | 视频、音乐、游戏、购物 | 摸鱼、摇摆、冷静十分钟 |
 | 节奏 | 长时间工作、离开、深夜 | 工位服刑、守桌面、催下班 |
 
-全部状态、识别条件和权限说明见 [用户使用手册](MANUAL.md#6-场景感知)。
+全部状态、识别条件和权限说明见 [用户使用手册](MANUAL.md#7-场景感知)。
 
 ## 隐私边界
 
 ```text
 默认模式       前台 App 名称 / Bundle ID  →  本地分类  →  状态
-可选 OCR       当前前台窗口截图            →  Vision 内存识别  →  状态
+可选 OCR       编程 App 和浏览器的窗口     →  Vision 内存识别  →  状态
 不会发生       保存截图 / 保存文字 / 上传 / 遥测 / 广告
 ```
 
-OCR 默认关闭，只有用户主动开启后才请求屏幕录制权限。随时可以在控制中心关闭，
-或在系统设置中撤销权限。详见 [PRIVACY.md](PRIVACY.md) 与
+OCR 默认关闭，只有用户主动开启后才请求屏幕录制权限。编程 App 识别整个窗口（包括
+Codex、Claude 和 ChatGPT 里的对话），浏览器只识别窗口顶部的一条，其他 App 不截图。
+随时可以在控制中心关闭，或在系统设置中撤销权限。详见 [PRIVACY.md](PRIVACY.md) 与
 [SECURITY.md](SECURITY.md)。
 
 ## Codex 肉鱼皮肤
@@ -102,7 +103,8 @@ OCR 默认关闭，只有用户主动开启后才请求屏幕录制权限。随�
 ```
 
 安装前会校验 Codex 与精灵图，并自动备份 `~/.codex/config.toml`；需要恢复时运行
-`./scripts/uninstall-codex-skin.sh`。详情见 [CodexSkin/README.md](CodexSkin/README.md)。
+`./scripts/uninstall-codex-skin.sh`，它只撤回皮肤写入的字段。详情见
+[CodexSkin/README.md](CodexSkin/README.md)。
 
 ## 从源码构建
 
@@ -120,8 +122,10 @@ open "肉鱼桌宠.app"
 打包 Release：
 
 ```bash
-./scripts/package-release.sh 1.4.1
+./scripts/package-release.sh
 ```
+
+渲染方式和前后对比数字见 [性能说明](docs/PERFORMANCE.md)。
 
 ## 开源与参与
 

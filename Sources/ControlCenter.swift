@@ -4,13 +4,14 @@ private final class CompanionProgressBar: NSView {
     var progress: Double = 0 {
         didSet {
             progress = max(0, min(1, progress))
+            guard progress != oldValue else { return }
             needsDisplay = true
             setAccessibilityValue("\(Int(round(progress * 100)))%")
         }
     }
 
     var accentColor = NSColor.controlAccentColor {
-        didSet { needsDisplay = true }
+        didSet { if !accentColor.isEqual(oldValue) { needsDisplay = true } }
     }
 
     override init(frame frameRect: NSRect) {
@@ -18,6 +19,7 @@ private final class CompanionProgressBar: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.progressIndicator)
         setAccessibilityLabel("陪伴值升级进度")
+        setAccessibilityValue("0%")
     }
 
     required init?(coder: NSCoder) {
@@ -55,7 +57,73 @@ private final class CompanionProgressBar: NSView {
     }
 }
 
-struct ControlCenterState {
+private extension NSColor {
+    static func panel(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let (red, green, blue, alpha) =
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+        }
+    }
+
+    static let companionCard = panel(light: (1, 0.965, 0.91, 0.72), dark: (0.25, 0.19, 0.17, 0.92))
+    static let companionText = panel(light: (0.37, 0.22, 0.20, 1), dark: (0.98, 0.87, 0.81, 1))
+    /// Between `labelColor` and `secondaryLabelColor`, which is too faint for small
+    /// text on the tinted cards.
+    static let quietText = panel(light: (0, 0, 0, 0.64), dark: (1, 1, 1, 0.70))
+    static let streakPill = panel(light: (0.86, 0.20, 0.16, 0.10), dark: (1, 0.48, 0.40, 0.24))
+    static let permissionGranted = panel(light: (0.06, 0.39, 0.26, 1), dark: (0.47, 0.87, 0.67, 1))
+    static let permissionMissing = panel(light: (0.58, 0.29, 0.02, 1), dark: (1, 0.77, 0.39, 1))
+}
+
+/// A rounded surface whose colors follow the appearance. A `CGColor` stored in a
+/// layer keeps the light or dark variant that it was created with.
+private final class SurfaceView: NSView {
+    var fill: NSColor { didSet { needsDisplay = true } }
+    var stroke: NSColor { didSet { needsDisplay = true } }
+
+    init(radius: CGFloat, fill: NSColor = .clear, stroke: NSColor = .clear, strokeWidth: CGFloat = 1) {
+        self.fill = fill
+        self.stroke = stroke
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = strokeWidth
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = fill.cgColor
+        layer?.borderColor = stroke.cgColor
+    }
+
+    /// Wraps a short label. A text field draws its text at the top of its frame, so
+    /// it cannot be stretched into a pill itself.
+    func hold(_ label: NSTextField, minimumWidth: CGFloat, height: CGFloat) {
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        let hug = widthAnchor.constraint(equalTo: label.widthAnchor, constant: 20)
+        hug.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            widthAnchor.constraint(greaterThanOrEqualTo: label.widthAnchor, constant: 20),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: minimumWidth),
+            heightAnchor.constraint(equalToConstant: height),
+            hug
+        ])
+    }
+}
+
+struct ControlCenterState: Equatable {
     let scene: PetScene
     let appName: String
     let source: String
@@ -84,11 +152,13 @@ final class ControlCenterController: NSObject {
     var onCelebrate: (() -> Void)?
 
     private var panel: NSPanel?
+    private var lastState: ControlCenterState?
 
-    private let sceneCard = NSView()
+    private let sceneCard = SurfaceView(radius: 18)
     private let sceneIconLabel = NSTextField(labelWithString: "🌸")
     private let sceneTitleLabel = NSTextField(labelWithString: "陪伴待机")
     private let sceneDetailLabel = NSTextField(labelWithString: "桌面 · 前台 App")
+    private let statusPill = SurfaceView(radius: 10, fill: NSColor(calibratedWhite: 0.18, alpha: 0.94))
     private let statusPillLabel = NSTextField(labelWithString: "自动")
 
     private let pageControl = NSSegmentedControl(
@@ -101,9 +171,10 @@ final class ControlCenterController: NSObject {
     private var companionPage: NSView?
     private var settingsPage: NSView?
 
-    private let companionCard = NSView()
+    private let companionCard = SurfaceView(radius: 16, fill: .companionCard)
     private let levelTitleLabel = NSTextField(labelWithString: "Lv.1 · 初见搭子")
     private let experienceLabel = NSTextField(labelWithString: "陪伴值 0 / 40")
+    private let streakPill = SurfaceView(radius: 10, fill: .streakPill, strokeWidth: 0)
     private let streakLabel = NSTextField(labelWithString: "🌱 今天开始")
     private let progressBar = CompanionProgressBar()
     private let careLabel = NSTextField(labelWithString: "○ 摸摸  ○ 喂食  ○ 夸夸  ○ 抽签")
@@ -121,11 +192,12 @@ final class ControlCenterController: NSObject {
         target: nil,
         action: nil
     )
+    private let refreshButton = NSButton()
     private let permissionLabel = NSTextField(
         labelWithString: "默认只读取前台 App 名称"
     )
     private let scaleControl = NSSegmentedControl(
-        labels: ["迷你 60%", "标准 75%", "大只 100%"],
+        labels: PetSize.allCases.map(\.title),
         trackingMode: .selectOne,
         target: nil,
         action: nil
@@ -137,87 +209,86 @@ final class ControlCenterController: NSObject {
         action: nil
     )
 
-    func show(state: ControlCenterState, preferCompanionPage: Bool = false) {
-        if panel == nil {
-            panel = buildPanel()
-        }
-        update(state)
+    /// Builds the panel without showing it.
+    @discardableResult
+    func prepare(state: ControlCenterState) -> NSPanel {
+        let panel = self.panel ?? buildPanel()
+        self.panel = panel
+        update(state, force: true)
+        return panel
+    }
+
+    func show(state: ControlCenterState, preferCompanionPage: Bool, present: (NSPanel) -> Void) {
+        let panel = prepare(state: state)
         if preferCompanionPage {
             pageControl.selectedSegment = 0
             updateVisiblePage()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        if let panel {
-            let mouseLocation = NSEvent.mouseLocation
-            let screen = NSScreen.screens.first(where: {
-                NSMouseInRect(mouseLocation, $0.frame, false)
-            }) ?? NSScreen.main
-            if let visible = screen?.visibleFrame {
-                panel.setFrameOrigin(NSPoint(
-                    x: visible.midX - panel.frame.width / 2,
-                    y: visible.midY - panel.frame.height / 2
-                ))
-            } else {
-                panel.center()
-            }
+        let mouseLocation = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: {
+            NSMouseInRect(mouseLocation, $0.frame, false)
+        }) ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(
+                x: visible.midX - panel.frame.width / 2,
+                y: visible.midY - panel.frame.height / 2
+            ))
+        } else {
+            panel.center()
         }
-        panel?.makeKeyAndOrderFront(nil)
+        present(panel)
     }
 
-    func update(_ state: ControlCenterState) {
+    func update(_ state: ControlCenterState, force: Bool = false) {
         guard panel != nil else { return }
+        // A click has already changed the control. If the app turned the request
+        // down, the state is the same as before and the control must go back.
+        syncControls(with: state)
+        guard force || state != lastState else { return }
+        lastState = state
 
         sceneIconLabel.stringValue = state.scene.emoji
         sceneTitleLabel.stringValue = state.scene.title
         sceneDetailLabel.stringValue = "\(state.appName) · \(state.source)"
         statusPillLabel.stringValue = state.isPaused
-            ? "已暂停"
+            ? (state.awarenessEnabled ? "已暂停" : "预览中")
             : (state.awarenessEnabled ? "自动" : "手动")
         sceneCard.setAccessibilityLabel("当前场景")
         sceneCard.setAccessibilityValue(
             "\(state.scene.title)，\(state.appName)，\(state.source)"
         )
 
+        if state.ocrEnabled && state.hasScreenPermission {
+            permissionLabel.stringValue = "✓ 当前窗口在本机识别，不保存、不上传"
+            permissionLabel.textColor = .permissionGranted
+        } else if state.ocrEnabled {
+            permissionLabel.stringValue = "需要在系统设置中授予屏幕录制权限"
+            permissionLabel.textColor = .permissionMissing
+        } else {
+            permissionLabel.stringValue = "默认只读取前台 App 名称，无需屏幕权限"
+            permissionLabel.textColor = .quietText
+        }
+
+        let accent = state.scene.accentColor
+        sceneCard.fill = accent.withAlphaComponent(0.10)
+        sceneCard.stroke = accent.withAlphaComponent(0.34)
+        statusPill.stroke = accent.withAlphaComponent(0.75)
+        companionCard.stroke = accent.withAlphaComponent(0.30)
+        progressBar.accentColor = accent
+
+        updateCompanion(state.companion)
+    }
+
+    private func syncControls(with state: ControlCenterState) {
         awarenessToggle.state = state.awarenessEnabled ? .on : .off
         ocrToggle.state = state.ocrEnabled ? .on : .off
         ocrToggle.isEnabled = state.awarenessEnabled
         intervalControl.isEnabled = state.awarenessEnabled && state.ocrEnabled
-
-        if state.ocrEnabled && state.hasScreenPermission {
-            permissionLabel.stringValue = "✓ 当前窗口在本机识别，不保存、不上传"
-            permissionLabel.textColor = NSColor(
-                calibratedRed: 0.08,
-                green: 0.43,
-                blue: 0.29,
-                alpha: 1
-            )
-        } else if state.ocrEnabled {
-            permissionLabel.stringValue = "需要在系统设置中授予屏幕录制权限"
-            permissionLabel.textColor = NSColor(
-                calibratedRed: 0.68,
-                green: 0.35,
-                blue: 0.03,
-                alpha: 1
-            )
-        } else {
-            permissionLabel.stringValue = "默认只读取前台 App 名称，无需屏幕权限"
-            permissionLabel.textColor = NSColor.secondaryLabelColor
-        }
-
-        let accent = state.scene.accentColor
-        sceneCard.layer?.backgroundColor = accent.withAlphaComponent(0.10).cgColor
-        sceneCard.layer?.borderColor = accent.withAlphaComponent(0.34).cgColor
-        statusPillLabel.layer?.backgroundColor = NSColor(
-            calibratedWhite: 0.18,
-            alpha: 0.94
-        ).cgColor
-        statusPillLabel.layer?.borderColor = accent.withAlphaComponent(0.75).cgColor
-        companionCard.layer?.borderColor = accent.withAlphaComponent(0.30).cgColor
-        progressBar.accentColor = accent
-
-        scaleControl.selectedSegment = nearestScaleSegment(state.scale)
+        refreshButton.isEnabled = state.awarenessEnabled && !state.isPaused
+        // No segment is selected after fine-tuning to a size between the presets.
+        scaleControl.selectedSegment = PetSize.matching(state.scale)
+            .flatMap(PetSize.allCases.firstIndex(of:)) ?? -1
         intervalControl.selectedSegment = nearestIntervalSegment(state.ocrInterval)
-        updateCompanion(state.companion)
     }
 
     private func buildPanel() -> NSPanel {
@@ -293,6 +364,8 @@ final class ControlCenterController: NSObject {
         content.addArrangedSubview(pageHost)
         content.addArrangedSubview(makePrivacyFooter())
         updateVisiblePage()
+        // Choosing the first control keeps AppKit from connecting the others by itself.
+        panel.recalculateKeyViewLoop()
         panel.initialFirstResponder = pageControl
 
         return panel
@@ -317,7 +390,7 @@ final class ControlCenterController: NSObject {
             labelWithString: "Ambient Companion · v\(version) · 会在桌面长大"
         )
         subtitle.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        subtitle.textColor = .secondaryLabelColor
+        subtitle.textColor = .quietText
 
         let labels = NSStackView(views: [title, subtitle])
         labels.orientation = .vertical
@@ -334,11 +407,6 @@ final class ControlCenterController: NSObject {
     }
 
     private func makeSceneCard() -> NSView {
-        sceneCard.wantsLayer = true
-        sceneCard.layer?.cornerRadius = 18
-        sceneCard.layer?.cornerCurve = .continuous
-        sceneCard.layer?.borderWidth = 1
-        sceneCard.translatesAutoresizingMaskIntoConstraints = false
         sceneCard.setAccessibilityElement(true)
         sceneCard.setAccessibilityRole(.group)
         NSLayoutConstraint.activate([
@@ -353,8 +421,9 @@ final class ControlCenterController: NSObject {
 
         sceneTitleLabel.font = NSFont.systemFont(ofSize: 19, weight: .bold)
         sceneDetailLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        sceneDetailLabel.textColor = .secondaryLabelColor
+        sceneDetailLabel.textColor = .quietText
         sceneDetailLabel.lineBreakMode = .byTruncatingMiddle
+        sceneDetailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let labels = NSStackView(views: [sceneTitleLabel, sceneDetailLabel])
         labels.orientation = .vertical
@@ -364,28 +433,21 @@ final class ControlCenterController: NSObject {
 
         statusPillLabel.font = NSFont.systemFont(ofSize: 11, weight: .bold)
         statusPillLabel.textColor = .white
-        statusPillLabel.alignment = .center
-        statusPillLabel.wantsLayer = true
-        statusPillLabel.layer?.cornerRadius = 10
-        statusPillLabel.layer?.cornerCurve = .continuous
-        statusPillLabel.layer?.borderWidth = 1
-        statusPillLabel.translatesAutoresizingMaskIntoConstraints = false
         statusPillLabel.setAccessibilityLabel("感知状态")
+        statusPill.hold(statusPillLabel, minimumWidth: 58, height: 24)
 
         sceneCard.addSubview(sceneIconLabel)
         sceneCard.addSubview(labels)
-        sceneCard.addSubview(statusPillLabel)
+        sceneCard.addSubview(statusPill)
         NSLayoutConstraint.activate([
             sceneIconLabel.leadingAnchor.constraint(equalTo: sceneCard.leadingAnchor, constant: 18),
             sceneIconLabel.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor),
             sceneIconLabel.widthAnchor.constraint(equalToConstant: 48),
             labels.leadingAnchor.constraint(equalTo: sceneIconLabel.trailingAnchor, constant: 14),
             labels.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor),
-            labels.trailingAnchor.constraint(lessThanOrEqualTo: statusPillLabel.leadingAnchor, constant: -10),
-            statusPillLabel.trailingAnchor.constraint(equalTo: sceneCard.trailingAnchor, constant: -16),
-            statusPillLabel.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor),
-            statusPillLabel.widthAnchor.constraint(equalToConstant: 58),
-            statusPillLabel.heightAnchor.constraint(equalToConstant: 24)
+            labels.trailingAnchor.constraint(lessThanOrEqualTo: statusPill.leadingAnchor, constant: -10),
+            statusPill.trailingAnchor.constraint(equalTo: sceneCard.trailingAnchor, constant: -16),
+            statusPill.centerYAnchor.constraint(equalTo: sceneCard.centerYAnchor)
         ])
         return sceneCard
     }
@@ -393,17 +455,6 @@ final class ControlCenterController: NSObject {
     private func makeCompanionPage() -> NSView {
         let page = NSView()
 
-        companionCard.wantsLayer = true
-        companionCard.layer?.cornerRadius = 16
-        companionCard.layer?.cornerCurve = .continuous
-        companionCard.layer?.borderWidth = 1
-        companionCard.layer?.backgroundColor = NSColor(
-            calibratedRed: 1.0,
-            green: 0.965,
-            blue: 0.91,
-            alpha: 0.72
-        ).cgColor
-        companionCard.translatesAutoresizingMaskIntoConstraints = false
         companionCard.setAccessibilityElement(true)
         companionCard.setAccessibilityRole(.group)
         companionCard.setAccessibilityLabel("陪伴进度")
@@ -414,46 +465,30 @@ final class ControlCenterController: NSObject {
             ofSize: 11,
             weight: .medium
         )
-        experienceLabel.textColor = .secondaryLabelColor
+        experienceLabel.textColor = .quietText
         experienceLabel.translatesAutoresizingMaskIntoConstraints = false
 
         streakLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        streakLabel.alignment = .center
-        streakLabel.wantsLayer = true
-        streakLabel.layer?.backgroundColor = NSColor(
-            calibratedRed: 0.86,
-            green: 0.20,
-            blue: 0.16,
-            alpha: 0.10
-        ).cgColor
-        streakLabel.layer?.cornerRadius = 10
-        streakLabel.translatesAutoresizingMaskIntoConstraints = false
+        streakPill.hold(streakLabel, minimumWidth: 86, height: 22)
 
         progressBar.translatesAutoresizingMaskIntoConstraints = false
 
         careLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        careLabel.textColor = NSColor(
-            calibratedRed: 0.37,
-            green: 0.22,
-            blue: 0.20,
-            alpha: 1
-        )
+        careLabel.textColor = .companionText
         careLabel.lineBreakMode = .byClipping
         careLabel.translatesAutoresizingMaskIntoConstraints = false
 
         companionCard.addSubview(levelTitleLabel)
         companionCard.addSubview(experienceLabel)
-        companionCard.addSubview(streakLabel)
+        companionCard.addSubview(streakPill)
         companionCard.addSubview(progressBar)
         companionCard.addSubview(careLabel)
         NSLayoutConstraint.activate([
             companionCard.heightAnchor.constraint(equalToConstant: 108),
             levelTitleLabel.leadingAnchor.constraint(equalTo: companionCard.leadingAnchor, constant: 16),
             levelTitleLabel.topAnchor.constraint(equalTo: companionCard.topAnchor, constant: 14),
-            streakLabel.trailingAnchor.constraint(equalTo: companionCard.trailingAnchor, constant: -14),
-            streakLabel.centerYAnchor.constraint(equalTo: levelTitleLabel.centerYAnchor),
-            streakLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 86),
-            streakLabel.heightAnchor.constraint(equalToConstant: 22),
+            streakPill.trailingAnchor.constraint(equalTo: companionCard.trailingAnchor, constant: -14),
+            streakPill.centerYAnchor.constraint(equalTo: levelTitleLabel.centerYAnchor),
             experienceLabel.leadingAnchor.constraint(equalTo: levelTitleLabel.leadingAnchor),
             experienceLabel.topAnchor.constraint(equalTo: levelTitleLabel.bottomAnchor, constant: 3),
             progressBar.leadingAnchor.constraint(equalTo: companionCard.leadingAnchor, constant: 16),
@@ -475,7 +510,7 @@ final class ControlCenterController: NSObject {
                 makeCompanionButton("🔮 今日签", action: #selector(fortunePressed))
             ],
             [
-                makeCompanionButton("🐾 散步", action: #selector(walkPressed)),
+                makeCompanionButton("👟 散步", action: #selector(walkPressed)),
                 makeCompanionButton("🎉 庆祝", action: #selector(celebratePressed))
             ]
         ])
@@ -490,7 +525,7 @@ final class ControlCenterController: NSObject {
         }
 
         companionHintLabel.font = NSFont.systemFont(ofSize: 11)
-        companionHintLabel.textColor = .secondaryLabelColor
+        companionHintLabel.textColor = .quietText
         companionHintLabel.alignment = .center
         companionHintLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -552,13 +587,13 @@ final class ControlCenterController: NSObject {
             "桌宠大小",
             subtitle: "也可按住 Option 滚动微调"
         ))
-        configureSegmentedControl(scaleControl, action: #selector(scaleChanged(_:)))
+        configureSegmentedControl(scaleControl, label: "桌宠大小", action: #selector(scaleChanged(_:)))
         stack.addArrangedSubview(scaleControl)
         stack.addArrangedSubview(makeSectionTitle(
             "OCR 节奏",
             subtitle: "越慢越省电，仅在 OCR 开启后生效"
         ))
-        configureSegmentedControl(intervalControl, action: #selector(intervalChanged(_:)))
+        configureSegmentedControl(intervalControl, label: "OCR 节奏", action: #selector(intervalChanged(_:)))
         stack.addArrangedSubview(intervalControl)
         stack.addArrangedSubview(makeActionRow())
         return page
@@ -569,7 +604,7 @@ final class ControlCenterController: NSObject {
         titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let subtitleLabel = NSTextField(labelWithString: subtitle)
         subtitleLabel.font = NSFont.systemFont(ofSize: 11)
-        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.textColor = .quietText
         let stack = NSStackView(views: [titleLabel, subtitleLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -605,8 +640,10 @@ final class ControlCenterController: NSObject {
 
     private func configureSegmentedControl(
         _ control: NSSegmentedControl,
+        label: String,
         action: Selector
     ) {
+        control.setAccessibilityLabel(label)
         control.segmentStyle = .rounded
         control.target = self
         control.action = action
@@ -616,13 +653,11 @@ final class ControlCenterController: NSObject {
     }
 
     private func makeActionRow() -> NSView {
-        let refresh = NSButton(
-            title: "立即识别",
-            target: self,
-            action: #selector(refreshPressed)
-        )
-        refresh.bezelStyle = .rounded
-        refresh.toolTip = "立即重新判断当前场景"
+        refreshButton.title = "立即识别"
+        refreshButton.target = self
+        refreshButton.action = #selector(refreshPressed)
+        refreshButton.bezelStyle = .rounded
+        refreshButton.toolTip = "立即重新判断当前场景"
 
         let bringBack = NSButton(
             title: "叫她回来",
@@ -640,7 +675,7 @@ final class ControlCenterController: NSObject {
         privacy.bezelStyle = .rounded
         privacy.toolTip = "查看权限用途与本地处理方式"
 
-        let stack = NSStackView(views: [refresh, bringBack, privacy])
+        let stack = NSStackView(views: [refreshButton, bringBack, privacy])
         stack.orientation = .horizontal
         stack.distribution = .fillEqually
         stack.spacing = 10
@@ -697,13 +732,6 @@ final class ControlCenterController: NSObject {
             : "每天完成四件小事，连续照顾会点亮火苗。"
     }
 
-    private func nearestScaleSegment(_ scale: CGFloat) -> Int {
-        let values: [CGFloat] = [0.60, 0.74, 1.00]
-        return values.indices.min(by: {
-            abs(values[$0] - scale) < abs(values[$1] - scale)
-        }) ?? 1
-    }
-
     private func nearestIntervalSegment(_ interval: TimeInterval) -> Int {
         let values: [TimeInterval] = [8, 15, 30]
         return values.indices.min(by: {
@@ -730,9 +758,8 @@ final class ControlCenterController: NSObject {
     }
 
     @objc private func scaleChanged(_ sender: NSSegmentedControl) {
-        let values: [CGFloat] = [0.60, 0.74, 1.00]
-        guard values.indices.contains(sender.selectedSegment) else { return }
-        onScaleChanged?(values[sender.selectedSegment])
+        guard PetSize.allCases.indices.contains(sender.selectedSegment) else { return }
+        onScaleChanged?(PetSize.allCases[sender.selectedSegment].scale)
     }
 
     @objc private func intervalChanged(_ sender: NSSegmentedControl) {

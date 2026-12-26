@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import type { CSSProperties } from 'react'
+import { sceneDetails } from './scenes'
 import {
   Apple,
   ArrowDownToLine,
@@ -12,6 +13,8 @@ import {
   LockKeyhole,
   Monitor,
   MousePointer2,
+  Pause,
+  Play,
   ScanLine,
   Settings2,
   ShieldCheck,
@@ -22,66 +25,31 @@ import {
   WifiOff,
 } from 'lucide-react'
 
-const DOWNLOAD_URL =
-  'https://github.com/flukier1016/smile-desktop-pet/releases/download/v1.4.1/SmilePet-v1.4.1-macos-universal.dmg'
-const GITHUB_URL = 'https://github.com/flukier1016/smile-desktop-pet'
-const CHECKSUM_URL =
-  'https://github.com/flukier1016/smile-desktop-pet/releases/download/v1.4.1/SHA256SUMS.txt'
+// Both change with every release, once its files can be downloaded.
+const VERSION: string = 'v1.4.1'
+const DMG_SHA256 = '94d2f16d8320a217…5247e1881b181a14'
 
-const scenes = [
-  {
-    id: 'develop',
-    number: '04',
-    label: '开发',
-    title: '认真写代码',
-    subtitle: 'Claude · 前台 App',
-    message: '我不催你。这个 bug 我们一起盯。',
-    note: '检测到开发环境，进入专注陪伴',
-    icon: Code2,
-    color: '#4d918c',
-  },
-  {
-    id: 'market',
-    number: '11',
-    label: '盯盘',
-    title: '市场雷达开启',
-    subtitle: 'TradingView · 本地场景',
-    message: '先看风险，再看机会。别追那根线。',
-    note: '识别到金融场景，切换风险提醒',
-    icon: BarChart3,
-    color: '#d64a3a',
-  },
-  {
-    id: 'meeting',
-    number: '16',
-    label: '会议',
-    title: '安静旁听中',
-    subtitle: 'Zoom · 前台 App',
-    message: '我替你守着桌面，记得留行动项。',
-    note: '检测到会议，降低动效和提示频率',
-    icon: Video,
-    color: '#7a6ab3',
-  },
-  {
-    id: 'break',
-    number: '21',
-    label: '摸鱼',
-    title: '合理休息',
-    subtitle: 'Bilibili · 本地场景',
-    message: '五分钟可以。第六分钟我会眨眼。',
-    note: '识别到休息场景，启动轻松模式',
-    icon: Coffee,
-    color: '#df8d58',
-  },
-]
+// v1.5.0 gave the pet her new name, and the picture of the control center already shows it.
+// As long as people still download the version before, the page has to say so.
+const isBeforeRename = VERSION === 'v1.4.1'
+
+const GITHUB_URL = 'https://github.com/flukier1016/smile-desktop-pet'
+const RELEASE_URL = `${GITHUB_URL}/releases/download/${VERSION}`
+const DOWNLOAD_URL = `${RELEASE_URL}/SmilePet-${VERSION}-macos-universal.dmg`
+const CHECKSUM_URL = `${RELEASE_URL}/SHA256SUMS.txt`
+
+const sceneIcons = [Code2, BarChart3, Video, Coffee]
+const scenes = sceneDetails.map((scene, index) => ({ ...scene, icon: sceneIcons[index] }))
 
 const dailyActions = [
   { label: '摸摸', icon: Heart, detail: '今日已点亮' },
-  { label: '喂食', icon: Gift, detail: '经验 +1' },
+  { label: '喂食', icon: Gift, detail: '经验 +5' },
   { label: '夸夸', icon: Sparkles, detail: '关系升温' },
   { label: '今日签', icon: Star, detail: '好运已签收' },
 ]
 
+// One copy leaves the ribbon while the others fill it, on screens up to 5120 px wide.
+const MARQUEE_COPIES = 6
 const marqueeItems = [
   '写代码',
   '报错抢救',
@@ -108,94 +76,17 @@ function GitHubIcon({ size = 18 }: { size?: number }) {
   )
 }
 
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false)
-
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const sync = () => setReduced(query.matches)
-    sync()
-    query.addEventListener('change', sync)
-    return () => query.removeEventListener('change', sync)
-  }, [])
-
-  return reduced
-}
-
 function SpritePet() {
-  const [frame, setFrame] = useState(24)
-  const [isReady, setIsReady] = useState(false)
-  const petRef = useRef<HTMLDivElement>(null)
-  const reducedMotion = useReducedMotion()
-
-  useEffect(() => {
-    const pet = petRef.current
-    if (!pet || !('IntersectionObserver' in window)) {
-      setIsReady(true)
-      return
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsReady(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '800px 0px' },
-    )
-    observer.observe(pet)
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (reducedMotion || !isReady) return
-    const timer = window.setInterval(() => {
-      setFrame((current) => (current + 1) % 88)
-    }, 115)
-    return () => window.clearInterval(timer)
-  }, [isReady, reducedMotion])
-
-  const column = frame % 8
-  const row = Math.floor(frame / 8)
-  const style = {
-    backgroundPosition: `${(column / 7) * 100}% ${(row / 10) * 100}%`,
-  }
-
-  return (
-    <div
-      ref={petRef}
-      className={`sprite-pet${isReady ? ' is-ready' : ''}`}
-      style={style}
-      role="img"
-      aria-label="88 帧动态肉鱼桌宠"
-    />
-  )
+  return <div className="sprite-pet" role="img" aria-label="88 帧动态肉鱼桌宠" />
 }
 
-function HeroStage({ sceneIndex }: { sceneIndex: number }) {
-  const scene = scenes[sceneIndex]
-  const [tilt, setTilt] = useState({ x: 0, y: 0 })
-  const reducedMotion = useReducedMotion()
-
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (reducedMotion) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const x = (event.clientX - rect.left) / rect.width - 0.5
-    const y = (event.clientY - rect.top) / rect.height - 0.5
-    setTilt({ x: x * 7, y: y * -6 })
-  }
-
-  const stageStyle = {
-    '--scene-color': scene.color,
-    transform: `perspective(1200px) rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)`,
-  } as CSSProperties
+function HeroStage() {
+  const scene = scenes[0]
+  const stageStyle = { '--scene-color': scene.color } as CSSProperties
 
   return (
     <div
       className="hero-stage-wrap"
-      onPointerMove={handlePointerMove}
-      onPointerLeave={() => setTilt({ x: 0, y: 0 })}
     >
       <div className="hero-stage" style={stageStyle}>
         <div className="window-bar">
@@ -205,10 +96,13 @@ function HeroStage({ sceneIndex }: { sceneIndex: number }) {
             <span />
           </div>
           <span className="window-title">ROUYU://COMPANION</span>
-          <span className="window-live">
+          <button type="button" className="motion-toggle" aria-pressed="false" title="暂停动画">
             <i />
-            LIVE
-          </span>
+            <span className="motion-state">LIVE</span>
+            <span className="visually-hidden">暂停动画</span>
+            <Pause className="when-running" size={11} />
+            <Play className="when-paused" size={11} />
+          </button>
         </div>
 
         <div className="stage-grid" aria-hidden="true" />
@@ -220,7 +114,7 @@ function HeroStage({ sceneIndex }: { sceneIndex: number }) {
 
         <div className="scene-chip scene-chip-top">
           <ScanLine size={14} />
-          SCENE {scene.number}/23
+          <span>SCENE {scene.number}/23</span>
         </div>
         <div className="scene-chip scene-chip-bottom">
           <LockKeyhole size={14} />
@@ -238,7 +132,7 @@ function HeroStage({ sceneIndex }: { sceneIndex: number }) {
           decoding="async"
         />
 
-        <div className="speech-bubble" aria-live="polite">
+        <div className="speech-bubble">
           <span>{scene.title}</span>
           <strong>{scene.message}</strong>
         </div>
@@ -271,143 +165,11 @@ function HeroStage({ sceneIndex }: { sceneIndex: number }) {
   )
 }
 
-function App() {
-  const [activeScene, setActiveScene] = useState(0)
-  const reducedMotion = useReducedMotion()
-
-  useEffect(() => {
-    if (reducedMotion) return
-    const timer = window.setInterval(() => {
-      setActiveScene((current) => (current + 1) % scenes.length)
-    }, 3600)
-    return () => window.clearInterval(timer)
-  }, [reducedMotion])
-
+function SceneShowcase() {
+  const activeScene = 0
   const scene = scenes[activeScene]
-
   return (
-    <main>
-      <nav className="nav-shell" aria-label="主导航">
-        <a className="brand" href="#top" aria-label="肉鱼桌宠首页">
-          <span className="brand-mark">
-            <img src="/app-icon-64.png" alt="" width="64" height="64" />
-          </span>
-          <span className="brand-copy">
-            <strong>肉鱼桌宠</strong>
-            <small>AMBIENT COMPANION</small>
-          </span>
-        </a>
-
-        <div className="nav-links">
-          <a href="#scenes">她会什么</a>
-          <a href="#privacy">隐私与安全</a>
-          <a href="#codex">Codex 皮肤</a>
-        </div>
-
-        <a className="nav-cta" href={DOWNLOAD_URL}>
-          <Apple size={16} />
-          免费下载
-        </a>
-      </nav>
-
-      <section className="hero-section" id="top">
-        <div className="ambient-glow glow-one" aria-hidden="true" />
-        <div className="ambient-glow glow-two" aria-hidden="true" />
-        <div className="hero-copy">
-          <div className="eyebrow">
-            <span className="pulse-dot" />
-            原生 macOS 桌面搭子 · v1.4.1
-          </div>
-          <h1>
-            你的 Mac，
-            <br />
-            终于有个
-            <span>会懂你的搭子。</span>
-          </h1>
-          <p className="hero-lede">
-            会看场景、会接话、还能被你慢慢养熟。
-            <br />
-            她住在桌面边缘，不打扰，只陪伴。
-          </p>
-
-          <div className="hero-actions">
-            <a className="button button-primary" href={DOWNLOAD_URL}>
-              <ArrowDownToLine size={19} />
-              免费下载 for Mac
-              <span>v1.4.1</span>
-            </a>
-            <a className="button button-secondary" href={GITHUB_URL} target="_blank" rel="noreferrer">
-              <GitHubIcon size={19} />
-              GitHub
-              <ArrowUpRight size={15} />
-            </a>
-          </div>
-
-          <div className="trust-row" aria-label="产品特性">
-            <span>
-              <WifiOff size={15} />
-              100% 本地
-            </span>
-            <span>
-              <ShieldCheck size={15} />
-              0 遥测
-            </span>
-            <span>
-              <Monitor size={15} />
-              Intel + Apple Silicon
-            </span>
-          </div>
-        </div>
-
-        <HeroStage sceneIndex={activeScene} />
-
-        <div className="scroll-cue" aria-hidden="true">
-          <MousePointer2 size={14} />
-          MOVE / SCROLL
-        </div>
-      </section>
-
-      <div className="marquee" aria-label="肉鱼支持的场景">
-        <div className="marquee-track">
-          {[...marqueeItems, ...marqueeItems].map((item, index) => (
-            <span key={`${item}-${index}`}>
-              {item}
-              <i>✦</i>
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <section className="statement-section">
-        <div className="section-label">
-          <span>01</span>
-          不只是桌面挂件
-        </div>
-        <div className="statement-copy">
-          <p>她观察工作节奏。</p>
-          <p>她给出刚刚好的反应。</p>
-          <p className="statement-accent">她会记得你们一起度过的每一天。</p>
-        </div>
-        <div className="stat-grid">
-          <article>
-            <strong>23</strong>
-            <span>种场景状态</span>
-            <small>从写代码到深夜催下班</small>
-          </article>
-          <article>
-            <strong>5</strong>
-            <span>段关系等级</span>
-            <small>从初见搭子到灵魂工友</small>
-          </article>
-          <article>
-            <strong>0</strong>
-            <span>云端依赖</span>
-            <small>不登录、不上传、不追踪</small>
-          </article>
-        </div>
-      </section>
-
-      <section className="scenes-section" id="scenes">
+      <section data-motion-region="" data-active="false" className="scenes-section" id="scenes">
         <div className="section-heading">
           <div>
             <div className="section-label light">
@@ -417,21 +179,19 @@ function App() {
             <h2>她知道你在忙什么。</h2>
           </div>
           <p>
-            默认只读取前台 App；可选本地 OCR 会在内存中识别当前窗口，
-            把你的桌面切换成恰到好处的陪伴现场。
+            默认只读取前台 App；可选本地 OCR 会在内存中识别当前窗口，把你的桌面切换成恰到好处的陪伴现场。
           </p>
         </div>
 
         <div className="scene-console" style={{ '--scene-color': scene.color } as CSSProperties}>
-          <div className="scene-tabs" role="tablist" aria-label="场景示例">
+          <div className="scene-tabs" role="group" aria-label="场景示例">
             {scenes.map((item, index) => (
               <button
                 key={item.id}
                 type="button"
-                role="tab"
-                aria-selected={activeScene === index}
+                aria-pressed={activeScene === index}
                 className={activeScene === index ? 'active' : ''}
-                onClick={() => setActiveScene(index)}
+                data-scene-index={index}
               >
                 <item.icon size={18} />
                 <span>{item.label}</span>
@@ -446,10 +206,10 @@ function App() {
                 <i />
                 ROUYU LOCAL SIGNAL
               </span>
-              <span>LATENCY 0ms</span>
+              <span>NETWORK 0 B</span>
             </div>
             <div className="console-scene">
-              <span className="huge-scene-number">{scene.number}</span>
+              <span className="huge-scene-number" aria-hidden="true">{scene.number}</span>
               <div className="scene-readout">
                 <scene.icon size={34} />
                 <p>当前场景</p>
@@ -457,7 +217,7 @@ function App() {
                 <span>{scene.subtitle}</span>
               </div>
               <div className="waveform" aria-hidden="true">
-                {Array.from({ length: 42 }).map((_, index) => (
+                {Array.from({ length: 18 }).map((_, index) => (
                   <i key={index} style={{ '--wave': `${18 + ((index * 23) % 74)}%` } as CSSProperties} />
                 ))}
               </div>
@@ -489,8 +249,135 @@ function App() {
           </aside>
         </div>
       </section>
+  )
+}
 
-      <section className="companion-section">
+function LandingContent() {
+  return (
+    <main>
+      <nav className="nav-shell" aria-label="主导航">
+        <a className="brand" href="#top" aria-label="肉鱼桌宠首页">
+          <span className="brand-mark">
+            <img src="/app-icon-64.png" alt="" width="64" height="64" />
+          </span>
+          <span className="brand-copy">
+            <strong>肉鱼桌宠</strong>
+            <small>AMBIENT COMPANION</small>
+          </span>
+        </a>
+
+        <div className="nav-links">
+          <a href="#scenes">她会什么</a>
+          <a href="#privacy">隐私与安全</a>
+          <a href="#codex">Codex 皮肤</a>
+        </div>
+
+        <a className="nav-cta" href={DOWNLOAD_URL}>
+          <Apple size={16} />
+          免费下载
+        </a>
+      </nav>
+
+      <section data-motion-region="" data-active="false" className="hero-section" id="top">
+        <div className="ambient-glow glow-one" aria-hidden="true" />
+        <div className="ambient-glow glow-two" aria-hidden="true" />
+        <div className="hero-copy">
+          <div className="eyebrow">
+            <span className="pulse-dot" />
+            原生 macOS 桌面搭子 · {VERSION}
+          </div>
+          <h1>
+            你的 Mac，
+            <br />
+            终于有个
+            <span>会懂你的搭子。</span>
+          </h1>
+          <p className="hero-lede">
+            会看场景、会接话、还能被你慢慢养熟。
+            <br />
+            她住在桌面边缘，不打扰，只陪伴。
+          </p>
+
+          <div className="hero-actions">
+            <a className="button button-primary" href={DOWNLOAD_URL}>
+              <ArrowDownToLine size={19} />
+              免费下载 for Mac
+              <span>{VERSION}</span>
+            </a>
+            <a className="button button-secondary" href={GITHUB_URL} target="_blank" rel="noreferrer">
+              <GitHubIcon size={19} />
+              GitHub
+              <ArrowUpRight size={15} />
+            </a>
+          </div>
+
+          <div className="trust-row" aria-label="产品特性">
+            <span>
+              <WifiOff size={15} />
+              100% 本地
+            </span>
+            <span>
+              <ShieldCheck size={15} />
+              0 遥测
+            </span>
+            <span>
+              <Monitor size={15} />
+              Intel + Apple Silicon
+            </span>
+          </div>
+        </div>
+
+        <HeroStage />
+
+        <div className="scroll-cue" aria-hidden="true">
+          <MousePointer2 size={14} />
+          MOVE / SCROLL
+        </div>
+      </section>
+
+      <div className="marquee" data-motion-region="" data-active="false" aria-label="肉鱼支持的场景">
+        <div className="marquee-track" style={{ '--copies': MARQUEE_COPIES } as CSSProperties}>
+          {Array.from({ length: MARQUEE_COPIES }).flatMap(() => marqueeItems).map((item, index) => (
+            <span key={`${item}-${index}`} aria-hidden={index >= marqueeItems.length || undefined}>
+              {item}
+              <i aria-hidden="true">✦</i>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <section data-motion-region="" data-active="false" className="statement-section">
+        <div className="section-label">
+          <span>01</span>
+          不只是桌面挂件
+        </div>
+        <div className="statement-copy">
+          <p>她观察工作节奏。</p>
+          <p>她给出刚刚好的反应。</p>
+          <p className="statement-accent">她会记得你们一起度过的每一天。</p>
+        </div>
+        <div className="stat-grid">
+          <article>
+            <strong>23</strong>
+            <span>种场景状态</span>
+            <small>从写代码到深夜催下班</small>
+          </article>
+          <article>
+            <strong>5</strong>
+            <span>段关系等级</span>
+            <small>从初见搭子到灵魂工友</small>
+          </article>
+          <article>
+            <strong>0</strong>
+            <span>云端依赖</span>
+            <small>不登录、不上传、不追踪</small>
+          </article>
+        </div>
+      </section>
+
+      <SceneShowcase />
+
+      <section data-motion-region="" data-active="false" className="companion-section">
         <div className="companion-visual">
           <div className="control-halo" aria-hidden="true" />
           <div className="control-window">
@@ -507,6 +394,7 @@ function App() {
               height="758"
               loading="lazy"
             />
+            {isBeforeRename && <p className="control-window-note">图为即将发布的 v1.5.0，{VERSION} 里她还叫“笑笑”</p>}
           </div>
           <div className="floating-badge badge-level">
             <span>LV.5</span>
@@ -525,8 +413,7 @@ function App() {
           </div>
           <h2>不是养成任务。<br />是每天的一小圈。</h2>
           <p>
-            摸摸、喂食、夸夸、抽一支今日签。四件小事会留下经验、连续天数和关系等级，
-            所有记录都只属于这台 Mac。
+            摸摸、喂食、夸夸、抽一支今日签。四件小事会留下经验、连续天数和关系等级，所有记录都只属于这台 Mac。
           </p>
 
           <div className="daily-list">
@@ -555,7 +442,7 @@ function App() {
         </div>
       </section>
 
-      <section className="privacy-section" id="privacy">
+      <section data-motion-region="" data-active="false" className="privacy-section" id="privacy">
         <div className="privacy-noise" aria-hidden="true" />
         <div className="section-label light">
           <span>04</span>
@@ -585,7 +472,7 @@ function App() {
           </div>
           <div className="pipeline-link">
             <i />
-            <span>0ms</span>
+            <span>不联网</span>
           </div>
           <div className="pipeline-card">
             <span>03 / REACT</span>
@@ -606,7 +493,7 @@ function App() {
         </div>
       </section>
 
-      <section className="security-section" id="security">
+      <section data-motion-region="" data-active="false" className="security-section" id="security">
         <div className="section-label">
           <span>05</span>
           安全工程
@@ -614,8 +501,7 @@ function App() {
         <div className="security-heading">
           <h2>安全靠可验证，<br />不靠一句“放心”。</h2>
           <p>
-            权限边界、源码门禁、供应链和发布校验全部公开。
-            做到什么就写什么，尚未做到的也明确告诉你。
+            权限边界、源码门禁、供应链和发布校验全部公开。做到什么就写什么，尚未做到的也明确告诉你。
           </p>
         </div>
 
@@ -650,13 +536,13 @@ function App() {
           <div className="integrity-status">
             <ShieldCheck size={29} />
             <div>
-              <span>RELEASE INTEGRITY · v1.4.1</span>
+              <span>RELEASE INTEGRITY · {VERSION}</span>
               <strong>官方 DMG + SHA-256 校验</strong>
             </div>
           </div>
           <div className="checksum-value">
             <small>DMG SHA-256</small>
-            <code>94d2f16d8320a217…5247e1881b181a14</code>
+            <code>{DMG_SHA256}</code>
           </div>
           <a href={CHECKSUM_URL} target="_blank" rel="noreferrer">
             查看完整校验文件 <ArrowUpRight size={14} />
@@ -666,8 +552,9 @@ function App() {
         <div className="signing-boundary">
           <span>诚实边界</span>
           <p>
-            当前 Release 使用临时签名，尚未经过 Apple 公证。首次打开需在 Finder
-            右键选择“打开”；请只从本仓库官方 Releases 下载，并核验 SHA-256。
+            当前 Release 使用临时签名，尚未经过 Apple 公证。首次打开会被系统拦下，请到“系统设置
+            → 隐私与安全性”点“仍要打开”{isBeforeRename && `（${VERSION} 在那里显示为“笑笑桌宠”）`}；请只从本仓库官方
+            Releases 下载，并核验 SHA-256。
           </p>
           <a href={`${GITHUB_URL}/blob/main/SECURITY.md`} target="_blank" rel="noreferrer">
             阅读完整安全政策 <ArrowUpRight size={14} />
@@ -675,7 +562,7 @@ function App() {
         </div>
       </section>
 
-      <section className="codex-section" id="codex">
+      <section data-motion-region="" data-active="false" className="codex-section" id="codex">
         <div className="codex-copy">
           <div className="section-label">
             <span>06</span>
@@ -687,8 +574,7 @@ function App() {
           </span>
           <h2>她甚至能住进<br />你的 Codex。</h2>
           <p>
-            一整套官方自定义接口兼容的 88 帧肉鱼皮肤：待机、奔跑、专注、报错、庆祝，
-            再加上暖白与墨棕主题。
+            一整套官方自定义接口兼容的 88 帧肉鱼皮肤：待机、奔跑、专注、报错、庆祝，再加上暖白与墨棕主题。
           </p>
           <a className="text-link" href={`${GITHUB_URL}/tree/main/CodexSkin`} target="_blank" rel="noreferrer">
             查看一键安装方式
@@ -707,11 +593,11 @@ function App() {
             <Settings2 size={14} />
           </div>
           <div className="terminal-code">
-            <span><i>01</i><b>$</b> ./scripts/install-codex-skin.sh</span>
-            <span><i>02</i><em>✓</em> Codex bundle verified</span>
-            <span><i>03</i><em>✓</em> 88-frame sprite installed</span>
-            <span><i>04</i><em>✓</em> config backup secured · 0600</span>
-            <span><i>05</i><b>→</b> Smile mode is ready</span>
+            <span><i aria-hidden="true">01</i><b>$</b> ./scripts/install-codex-skin.sh</span>
+            <span><i aria-hidden="true">02</i><em>✓</em> Codex bundle verified</span>
+            <span><i aria-hidden="true">03</i><em>✓</em> 88-frame sprite installed</span>
+            <span><i aria-hidden="true">04</i><em>✓</em> config backup secured · 0600</span>
+            <span><i aria-hidden="true">05</i><b>→</b> Rouyu mode is ready</span>
           </div>
           <div className="sprite-stage">
             <div className="sprite-grid" aria-hidden="true" />
@@ -724,7 +610,7 @@ function App() {
         </div>
       </section>
 
-      <section className="final-section">
+      <section data-motion-region="" data-active="false" className="final-section">
         <div className="final-orbit orbit-a" aria-hidden="true" />
         <div className="final-orbit orbit-b" aria-hidden="true" />
         <img
@@ -743,7 +629,7 @@ function App() {
           <div className="hero-actions">
             <a className="button button-dark" href={DOWNLOAD_URL}>
               <Apple size={20} />
-              下载 v1.4.1
+              下载 {VERSION}
             </a>
             <a className="button button-ghost" href={GITHUB_URL} target="_blank" rel="noreferrer">
               <GitHubIcon size={19} />
@@ -773,6 +659,10 @@ function App() {
       </footer>
     </main>
   )
+}
+
+function App() {
+  return <LandingContent />
 }
 
 export default App

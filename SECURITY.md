@@ -29,14 +29,14 @@ reporter. These are best-effort targets for a volunteer project.
 
 ## Security and privacy model
 
-Smile Desktop Pet is intentionally local-first:
+Rouyu Desktop Pet is intentionally local-first:
 
 - it contains no network client, analytics SDK, advertising SDK, or updater;
 - default awareness reads only the frontmost app name and bundle identifier;
 - optional local OCR requests macOS screen-recording permission only after the
   user enables it;
-- OCR captures only the frontmost window, processes it in memory with Apple
-  Vision, and does not save screenshots or recognized text;
+- OCR captures only the frontmost window of coding apps and browsers, processes it
+  in memory with Apple Vision, and does not save screenshots or recognized text;
 - settings are stored locally in macOS `UserDefaults`.
 
 The repository's security check fails if application sources add common network

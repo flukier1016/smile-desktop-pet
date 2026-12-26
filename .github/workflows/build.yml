@@ -10,14 +10,14 @@ permissions:
 
 jobs:
   macos-universal:
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Security and privacy gate
         run: ./scripts/security-check.sh
-      - name: Test scene classifier
+      - name: Test scenes, awareness lifecycle, rendering, and companion progress
         run: ./scripts/test.sh
       - name: Build universal app
         run: ./build.sh
@@ -27,3 +27,26 @@ jobs:
           codesign --verify --deep --strict "肉鱼桌宠.app"
           test "$(lipo -archs "肉鱼桌宠.app/Contents/MacOS/SmilePet")" = "x86_64 arm64" \
             || test "$(lipo -archs "肉鱼桌宠.app/Contents/MacOS/SmilePet")" = "arm64 x86_64"
+
+  landing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: smilepet-landing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned package manager and locked dependencies
+        run: |
+          npm install --global pnpm@10.33.0
+          pnpm install --frozen-lockfile
+      # Ubuntu has no Chinese font. The layout tests would measure narrow empty boxes.
+      - name: Install Chinese characters
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck, build, and prerender
+        run: pnpm build
+      - name: Test HTTP delivery, and the page in Chrome
+        run: pnpm test

@@ -1,7 +1,5 @@
 import AppKit
 import CoreGraphics
-import ScreenCaptureKit
-import Vision
 
 enum PetMotion {
     case calm
@@ -148,7 +146,7 @@ enum PetScene: String, CaseIterable {
             return .panic
         case .success:
             return .celebrate
-        case .jailWork, .meeting, .email:
+        case .jailWork, .email:
             return .busy
         case .entertainment, .music, .gaming:
             return .dance
@@ -172,7 +170,7 @@ enum PetScene: String, CaseIterable {
         case .reading: return ["嘘，书虫模式启动。", "翻一页，脑袋升级一点点。"]
         case .research: return ["资料侦探出动，线索别想跑。", "让我看看这条引用靠不靠谱。"]
         case .presentation: return ["汇报模式！字少一点，重点大一点。", "下一页一定是全场最佳。"]
-        case .meeting: return ["开会啦，我先替你静音。", "表情管理已上线，灵魂稍后回来。"]
+        case .meeting: return ["开会啦，我先替你静音。", "表情管理已上线，灵魂稍后回来。", "我替你守着桌面，记得留行动项。"]
         case .messaging: return ["消息好多，我帮你守住红点！", "先回最重要的，其他慢慢来。"]
         case .email: return ["收件箱清零行动开始。", "一封一封回，不和红点硬刚。"]
         case .design: return ["灵感施工中，闲人请绕行。", "这个颜色，有点东西！"]
@@ -189,11 +187,11 @@ enum PetScene: String, CaseIterable {
 
     var idlePhrases: [String] {
         switch self {
-        case .coding: return ["先跑测试，再宣布胜利。", "这行看起来很可疑，我盯住它了。", "保存了吗？我只是提醒一下。"]
+        case .coding: return ["先跑测试，再宣布胜利。", "这行看起来很可疑，我盯住它了。", "保存了吗？我只是提醒一下。", "我不催你。这个 bug 我们一起盯。"]
         case .debugging: return ["从第一条报错开始看，别被红色吓到。", "复现、定位、修掉，三步走！"]
         case .success: return ["测试绿了，今天你就是版本之神。", "这个提交值得一块小蛋糕！"]
         case .spreadsheet: return ["合并单元格，职场危险动作。", "公式别拖错列，我看着呢。"]
-        case .finance: return ["不追涨，不上头，先看风险。", "数字会说话，日期也要一起看。"]
+        case .finance: return ["不追涨，不上头，先看风险。", "数字会说话，日期也要一起看。", "先看风险，再看机会。别追那根线。"]
         case .jailWork: return ["工位无期，咖啡缓刑。", "再坚持五分钟，然后真的休息。"]
         case .writing: return ["先完成，再完美。", "删掉一句废话，文章轻了一点。"]
         case .reading: return ["看到重点记一下，未来的你会感谢。", "读累了就眺望二十秒。"]
@@ -204,7 +202,7 @@ enum PetScene: String, CaseIterable {
         case .email: return ["能归档的别让它继续住在收件箱。", "标题写清楚，未来少找十分钟。"]
         case .design: return ["对齐一下，世界和平。", "留白不是空，是呼吸。"]
         case .browsing: return ["第几个标签页了？", "查完这条就回来，我记住了。"]
-        case .entertainment: return ["下一集按钮很危险。", "摸鱼可以，记得浮上来呼吸。"]
+        case .entertainment: return ["下一集按钮很危险。", "摸鱼可以，记得浮上来呼吸。", "五分钟可以。第六分钟我会眨眼。"]
         case .music: return ["这首可以！桌面舞池继续。", "音量别太大，耳朵也要下班。"]
         case .gaming: return ["输了不气，赢了不飘。", "坐直一点，下一把更稳。"]
         case .shopping: return ["收藏不等于购买，钱包松了口气。", "先比价，再看退货规则。"]
@@ -230,430 +228,385 @@ enum PetScene: String, CaseIterable {
     ]
 }
 
+/// The menu keeps the last one, even during a pause. So it holds no text of a window.
 struct AwarenessSnapshot {
     let appName: String
     let bundleIdentifier: String
-    let windowTitle: String
-    let usedOCR: Bool
+    /// What the window contributed, or nil if only the app was looked at.
+    let evidence: WindowEvidence?
     let idleSeconds: TimeInterval
     let activeDuration: TimeInterval
     let capturedAt: Date
 
     var sourceLabel: String {
-        usedOCR ? "前台 App＋本地 OCR" : "前台 App"
+        switch evidence {
+        case nil: return "前台 App"
+        case .title: return "前台 App＋窗口标题"
+        case .addressBar, .text: return "前台 App＋本地 OCR"
+        }
     }
 }
 
-enum AwarenessClassifier {
-    static func classify(
-        appName: String,
-        bundleIdentifier: String,
-        windowTitle: String,
-        ocrText: String,
-        idleSeconds: TimeInterval,
-        activeDuration: TimeInterval,
-        hour: Int
-    ) -> PetScene {
-        let app = "\(appName) \(bundleIdentifier)".lowercased()
-        let visibleText = "\(windowTitle) \(ocrText)".lowercased()
-        let all = "\(app) \(visibleText)"
+// Invalidating a request makes its result unusable, but preserves the in-flight
+// slot until completion so rapid app switches cannot queue overlapping captures.
+struct OCRScanState {
+    struct Request: Equatable {
+        let id = UUID()
+        let generation: UInt64
+        let startedAt: Date
+    }
+    /// A capture that never reports back must not end recognition for good.
+    static let patience: TimeInterval = 60
 
-        if idleSeconds >= 300 {
-            return .away
-        }
+    private(set) var inFlight: Request?
+    private var generation: UInt64 = 0
 
-        let isLateNight = hour >= 23 || hour < 6
-
-        let codingApp = containsAny(app, [
-            "xcode", "visual studio code", "vscode", "cursor", "codex",
-            "terminal", "iterm", "warp", "android studio", "intellij",
-            "pycharm", "webstorm", "sublime", "zed", "github desktop",
-            "claude", "chatgpt"
-        ])
-
-        if codingApp && containsAny(visibleText, [
-            "build failed", "test failed", "tests failed", "fatal error",
-            "uncaught exception", "traceback", "segmentation fault",
-            "编译失败", "测试失败", "报错", "异常", "失败:"
-        ]) {
-            return .debugging
-        }
-
-        if codingApp && containsAny(visibleText, [
-            "build succeeded", "tests passed", "test passed", "all tests passed",
-            "0 failures", "successfully built", "部署成功", "构建成功", "测试通过"
-        ]) {
-            return .success
-        }
-
-        if containsAny(all, [
-            "zoom.us", "microsoft teams", "facetime", "webex", "google meet",
-            "腾讯会议", "飞书会议", "钉钉会议", "会议中", "meeting"
-        ]) {
-            return .meeting
-        }
-
-        if containsAny(all, [
-            "bloomberg", "wind金融", "万得", "同花顺", "东方财富",
-            "tradingview", "interactive brokers", "ibkr", "refinitiv",
-            "富途", "老虎证券", "行情", "market data", "portfolio"
-        ]) {
-            return .finance
-        }
-
-        if containsAny(app, [
-            "microsoft excel", "com.microsoft.excel", "numbers", "libreoffice calc"
-        ]) {
-            return activeDuration >= 50 * 60 ? .jailWork : .spreadsheet
-        }
-
-        if codingApp {
-            return activeDuration >= 75 * 60 ? .jailWork : .coding
-        }
-
-        if containsAny(all, [
-            "powerpoint", "keynote", "google slides", "演示文稿", "幻灯片"
-        ]) {
-            return .presentation
-        }
-
-        if containsAny(app, [
-            "microsoft word", "com.microsoft.word", "pages", "ulysses",
-            "obsidian", "typora", "bear", "notion"
-        ]) {
-            return activeDuration >= 60 * 60 ? .jailWork : .writing
-        }
-
-        if containsAny(app, [
-            "preview", "books", "kindle", "calibre", "pdf expert", "adobe acrobat"
-        ]) || containsAny(visibleText, [".pdf", "电子书", "阅读器"]) {
-            return .reading
-        }
-
-        if containsAny(all, [
-            "arxiv", "google scholar", "semantic scholar", "researchgate",
-            "jstor", "ssrn", "知网", "万方", "论文", "research paper"
-        ]) {
-            return .research
-        }
-
-        if containsAny(app, [
-            "figma", "sketch", "adobe photoshop", "illustrator",
-            "affinity designer", "pixelmator", "canva"
-        ]) {
-            return .design
-        }
-
-        if containsAny(app, [
-            "slack", "discord", "messages", "wechat", "微信", "telegram",
-            "whatsapp", "line", "飞书", "lark", "钉钉"
-        ]) {
-            return .messaging
-        }
-
-        if containsAny(app, [
-            "mail", "outlook", "thunderbird", "spark"
-        ]) || containsAny(visibleText, ["gmail", "收件箱", "inbox"]) {
-            return .email
-        }
-
-        if containsAny(all, [
-            "spotify", "music.app", "apple music", "netease music",
-            "网易云音乐", "qq音乐", "music.youtube"
-        ]) {
-            return .music
-        }
-
-        if containsAny(all, [
-            "youtube", "bilibili", "netflix", "disney+", "youku",
-            "优酷", "爱奇艺", "腾讯视频", "芒果tv", "twitch"
-        ]) {
-            return .entertainment
-        }
-
-        if containsAny(app, [
-            "steam", "epic games", "battle.net", "minecraft",
-            "league of legends", "genshin", "原神"
-        ]) {
-            return .gaming
-        }
-
-        if containsAny(all, [
-            "taobao", "淘宝", "tmall", "天猫", "jd.com", "京东",
-            "amazon", "拼多多", "小红书商城", "shopping cart", "购物车"
-        ]) {
-            return .shopping
-        }
-
-        if isLateNight {
-            return .lateNight
-        }
-
-        if containsAny(app, [
-            "safari", "google chrome", "arc", "firefox", "microsoft edge", "orion"
-        ]) {
-            return .browsing
-        }
-
-        if containsAny(app, [
-            "calendar", "reminders", "things", "todoist", "omnifocus"
-        ]) {
-            return .jailWork
-        }
-
-        if containsAny(app, [
-            "finder", "launchpad", "system settings", "系统设置"
-        ]) {
-            return .breakTime
-        }
-
-        return .companion
+    mutating func begin(at date: Date) -> Request? {
+        if let inFlight, (0..<Self.patience).contains(date.timeIntervalSince(inFlight.startedAt)) { return nil }
+        let request = Request(generation: generation, startedAt: date)
+        inFlight = request
+        return request
     }
 
-    private static func containsAny(_ text: String, _ needles: [String]) -> Bool {
-        needles.contains { text.contains($0) }
+    mutating func invalidate() { generation &+= 1 }
+
+    mutating func complete(_ request: Request) -> Bool {
+        guard inFlight == request else { return false }
+        inFlight = nil
+        return request.generation == generation
+    }
+}
+
+/// The three facts about the frontmost app that awareness is allowed to know.
+struct ForegroundApp: Equatable {
+    let name: String
+    let bundleIdentifier: String
+    let processIdentifier: pid_t
+
+    init(name: String, bundleIdentifier: String, processIdentifier: pid_t) {
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.processIdentifier = processIdentifier
+    }
+
+    init(_ application: NSRunningApplication) {
+        self.init(
+            name: application.localizedName ?? "",
+            bundleIdentifier: application.bundleIdentifier ?? "",
+            processIdentifier: application.processIdentifier
+        )
     }
 }
 
 final class AwarenessEngine {
-    private let defaults = UserDefaults.standard
-    private let scanQueue = DispatchQueue(label: "com.local.smile-desktop-pet.awareness", qos: .utility)
-    private var timer: Timer?
-    private var isScanning = false
-    private var lastOCRDate = Date.distantPast
-    private var lastOCRText = ""
-    private var lastExternalApplication: NSRunningApplication?
-    private var lastBundleIdentifier = ""
+    typealias Reader = (WindowEvidence, pid_t, @escaping (WindowReading) -> Void) -> Void
+
+    private let permissionCheck: () -> Bool
+    private let permissionRequest: () -> Bool
+    private let applicationProvider: () -> ForegroundApp?
+    private let idleTimeProvider: () -> TimeInterval
+    private let isLowPower: () -> Bool
+    private let reader: Reader
+    private let now: () -> Date
+    private let defaults: UserDefaults
+    private(set) var timer: Timer?
+    private var appChangeWork: DispatchWorkItem?
+    private var applicationObserver: NSObjectProtocol?
+    private var scanState = OCRScanState()
+    private var isRunning = false
+    private var isSuspended = false
+    private var reading = WindowReading()
+    private var lastReadingDate = Date.distantPast
+    private var lastReadingTook: TimeInterval = 0
+    private var lastExternalApplication: ForegroundApp?
+    private var lastApplication: ForegroundApp?
     private var lastDeliveredBundleIdentifier = ""
-    private var activeSince = Date()
+    private var workStarted: Date
+    private var lastWorkDate = Date.distantPast
     private var lastScene: PetScene = .companion
     private var lastSceneChange = Date.distantPast
+    private var callIsInFront = false
+    private var callApplication: String?
+    private var lastCallDate: Date?
     private var manualScene: PetScene?
     private var pausedUntil: Date?
 
-    var onSceneChange: ((PetScene, AwarenessSnapshot) -> Void)?
-    var onSnapshot: ((AwarenessSnapshot, PetScene) -> Void)?
-    var onPermissionProblem: (() -> Void)?
+    var onSceneChange: ((PetScene) -> Void)?
+    var onSnapshot: ((AwarenessSnapshot) -> Void)?
+
+    init(
+        defaults: UserDefaults = .standard,
+        applicationProvider: @escaping () -> ForegroundApp? = {
+            NSWorkspace.shared.frontmostApplication.map(ForegroundApp.init)
+        },
+        permissionCheck: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
+        permissionRequest: @escaping () -> Bool = { CGRequestScreenCaptureAccess() },
+        idleTimeProvider: @escaping () -> TimeInterval = { AwarenessEngine.inputIdleSeconds() },
+        isLowPower: @escaping () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled },
+        reader: @escaping Reader = { WindowReader.read($0, of: $1, completion: $2) },
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.defaults = defaults
+        self.applicationProvider = applicationProvider
+        self.permissionCheck = permissionCheck
+        self.permissionRequest = permissionRequest
+        self.idleTimeProvider = idleTimeProvider
+        self.isLowPower = isLowPower
+        self.reader = reader
+        self.now = now
+        workStarted = now()
+    }
+
+    deinit {
+        timer?.invalidate()
+        appChangeWork?.cancel()
+        if let applicationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(applicationObserver)
+        }
+    }
 
     var isEnabled: Bool {
-        let value = defaults.object(forKey: "awarenessEnabled")
-        return value == nil ? true : defaults.bool(forKey: "awarenessEnabled")
+        defaults.object(forKey: "awarenessEnabled") == nil || defaults.bool(forKey: "awarenessEnabled")
     }
-
-    var isOCREnabled: Bool {
-        defaults.bool(forKey: "screenOCREnabled")
-    }
-
+    var isOCREnabled: Bool { defaults.bool(forKey: "screenOCREnabled") }
     var ocrInterval: TimeInterval {
         let saved = defaults.double(forKey: "ocrInterval")
-        return saved >= 5 ? saved : 15
+        return saved.isFinite && saved >= 5 ? min(saved, 300) : 15
     }
-
-    var isPaused: Bool {
-        pausedUntil.map { $0 > Date() } ?? false
-    }
-
-    var selectedManualScene: PetScene? {
-        manualScene
-    }
-
-    var hasScreenCapturePermission: Bool {
-        CGPreflightScreenCaptureAccess()
-    }
+    /// Asked anew each time, because it can change while nothing is being read.
+    var hasScreenCapturePermission: Bool { isOCREnabled && permissionCheck() }
+    var isPaused: Bool { pausedUntil.map { $0 > now() } ?? false }
+    /// A call goes on behind the slides the person shares, so it counts for half an
+    /// hour after its app was last in front.
+    var isInCall: Bool { lastCallDate.map { (0..<1800).contains(now().timeIntervalSince($0)) } ?? false }
+    var selectedManualScene: PetScene? { manualScene }
 
     func start() {
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(
-            timeInterval: 4,
-            target: self,
-            selector: #selector(timerFired),
-            userInfo: nil,
-            repeats: true
-        )
-        if let timer {
-            RunLoop.main.add(timer, forMode: .common)
+        guard !isRunning else { return }
+        isRunning = true
+        applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.isEnabled, !self.isSuspended,
+                  !self.isPaused, self.manualScene == nil else { return }
+            self.appChangeWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.refreshNow() }
+            self.appChangeWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         }
         refreshNow()
     }
 
     func stop() {
+        isRunning = false
         timer?.invalidate()
         timer = nil
+        appChangeWork?.cancel()
+        appChangeWork = nil
+        if let applicationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(applicationObserver)
+            self.applicationObserver = nil
+        }
+        forgetReading()
+    }
+
+    func setSuspended(_ suspended: Bool) {
+        guard suspended != isSuspended else { return }
+        isSuspended = suspended
+        forgetReading()
+        refreshNow()
     }
 
     func setEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "awarenessEnabled")
-        if enabled {
-            pausedUntil = nil
-            manualScene = nil
-            lastScene = .companion
-            lastSceneChange = .distantPast
-            refreshNow()
-        }
+        forgetReading()
+        pausedUntil = nil
+        manualScene = nil
+        lastScene = .companion
+        lastSceneChange = .distantPast
+        (callIsInFront, lastCallDate) = (false, nil)
+        refreshNow()
     }
 
     func setOCREnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "screenOCREnabled")
-        lastOCRDate = .distantPast
-        if !enabled {
-            lastOCRText = ""
-        }
+        forgetReading()
         refreshNow()
     }
 
     func setOCRInterval(_ interval: TimeInterval) {
-        defaults.set(interval, forKey: "ocrInterval")
-        lastOCRDate = .distantPast
-        refreshNow()
+        defaults.set(interval.isFinite ? max(5, min(300, interval)) : 15, forKey: "ocrInterval")
+        readNow()
     }
 
     func pause(for duration: TimeInterval) {
-        pausedUntil = Date().addingTimeInterval(duration)
+        pausedUntil = now().addingTimeInterval(duration)
+        forgetReading()
+        refreshNow()
     }
 
     func resumeAutomatic() {
         pausedUntil = nil
         manualScene = nil
+        // A previewed "报错" or "胜利" must not be held like a detected one.
+        lastSceneChange = .distantPast
+        forgetReading()
         refreshNow()
     }
 
+    /// A preview says nothing about the screen, so nothing is looked at for it.
     func preview(_ scene: PetScene) {
         manualScene = scene
         pausedUntil = nil
-        let snapshot = baseSnapshot(usedOCR: false)
-        deliver(scene: scene, snapshot: snapshot, force: true)
+        forgetReading()
+        timer?.invalidate()
+        timer = nil
+        lastScene = scene
+        lastSceneChange = now()
+        onSceneChange?(scene)
     }
 
-    func requestScreenCapturePermission() -> Bool {
-        if CGPreflightScreenCaptureAccess() {
-            return true
-        }
-        return CGRequestScreenCaptureAccess()
+    func requestScreenCapturePermission() -> Bool { permissionCheck() || permissionRequest() }
+
+    /// "立即识别一次" also reads the window again, however recent the last reading is.
+    func readNow() {
+        lastReadingDate = .distantPast
+        refreshNow()
     }
 
     func refreshNow() {
-        guard isEnabled, !isPaused else { return }
-        if let manualScene {
-            let snapshot = baseSnapshot(usedOCR: false)
-            deliver(scene: manualScene, snapshot: snapshot, force: false)
+        timer?.invalidate()
+        timer = nil
+        guard isRunning, isEnabled, !isSuspended else { return }
+        if let pausedUntil, pausedUntil > now() {
+            scheduleRefresh(after: pausedUntil.timeIntervalSince(now()))
             return
         }
-        scan()
+        pausedUntil = nil
+        guard manualScene == nil else { return }
+        let nextReading = scan()
+        scheduleRefresh(after: min(isLowPower() ? 30 : 15, max(1, nextReading ?? .infinity)))
     }
 
-    @objc private func timerFired() {
-        if let pausedUntil, pausedUntil <= Date() {
-            self.pausedUntil = nil
+    private func scheduleRefresh(after interval: TimeInterval) {
+        let delay = max(0.1, interval)
+        timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.refreshNow() }
+        timer?.tolerance = min(1, delay * 0.1)
+        if let timer { RunLoop.main.add(timer, forMode: .common) }
+    }
+
+    /// Drops what the last window said and lets the next one be read at once, unless
+    /// that would break the promise to look only every 30 seconds in Low Power Mode.
+    private func forgetReading() {
+        scanState.invalidate()
+        reading = WindowReading()
+        if !isLowPower() { lastReadingDate = .distantPast }
+    }
+
+    /// Looks at the app, and at its window where that can add something. Returns the
+    /// seconds until the window is due again, or nil if there is nothing to wait for.
+    private func scan() -> TimeInterval? {
+        let application = externalFrontmostApplication()
+        let idle = idleTimeProvider()
+        let profile = AwarenessClassifier.profile(
+            appName: application?.name ?? "", bundleIdentifier: application?.bundleIdentifier ?? ""
+        )
+        trackWork(isWork: profile.isWork, idle: idle)
+        if application != lastApplication {
+            lastApplication = application
+            forgetReading()
+        }
+        let mayRead = hasScreenCapturePermission
+        if !mayRead { forgetReading() }
+
+        // The app alone gives an answer. A slow reading never holds it up.
+        let scene = deliverScene(for: application, evidence: reading.isEmpty ? nil : profile.evidence, idle: idle)
+        if scene == .away { forgetReading() }
+        guard mayRead, idle < AwarenessClassifier.idleLimit,
+              let application, let evidence = profile.evidence else { return nil }
+
+        // An old or busy Mac looks less often instead of working harder.
+        let interval = max(isLowPower() ? 30 : 0, ocrInterval, 10 * lastReadingTook)
+        let elapsed = now().timeIntervalSince(lastReadingDate)
+        // A clock that was set back must not postpone the next reading.
+        if (0..<interval).contains(elapsed) { return interval - elapsed }
+        guard let request = scanState.begin(at: now()) else { return nil }
+        lastReadingDate = now()
+        reader(evidence, application.processIdentifier) { [weak self] result in
+            DispatchQueue.main.async { self?.finish(request, with: result, from: application) }
+        }
+        return nil
+    }
+
+    private func finish(_ request: OCRScanState.Request, with result: WindowReading, from application: ForegroundApp) {
+        // A lost capture that turns up after all says nothing about the speed of the Mac.
+        if scanState.inFlight == request { lastReadingTook = max(0, min(30, now().timeIntervalSince(request.startedAt))) }
+        if scanState.complete(request), isRunning, isEnabled, !isSuspended, !isPaused,
+           manualScene == nil, externalFrontmostApplication() == application, hasScreenCapturePermission {
+            reading = result
         }
         refreshNow()
     }
 
-    private func scan() {
-        guard !isScanning else { return }
-        isScanning = true
-
-        let application = externalFrontmostApplication()
-        updateActiveDuration(for: application?.bundleIdentifier ?? application?.localizedName ?? "")
-        let appName = application?.localizedName ?? "桌面"
-        let bundleID = application?.bundleIdentifier ?? ""
-        let activeDuration = Date().timeIntervalSince(activeSince)
-        let idleSeconds = secondsSinceLastInput()
-        let shouldUseOCR = isOCREnabled && hasScreenCapturePermission
-            && Date().timeIntervalSince(lastOCRDate) >= ocrInterval
-
-        guard shouldUseOCR, let pid = application?.processIdentifier else {
-            let snapshot = AwarenessSnapshot(
-                appName: appName,
-                bundleIdentifier: bundleID,
-                windowTitle: "",
-                usedOCR: isOCREnabled && hasScreenCapturePermission,
-                idleSeconds: idleSeconds,
-                activeDuration: activeDuration,
-                capturedAt: Date()
-            )
-            finishScan(snapshot: snapshot, ocrText: lastOCRText)
-            return
-        }
-
-        lastOCRDate = Date()
-        recognizeFrontWindow(processIdentifier: pid) { [weak self] result in
-            guard let self else { return }
-            DispatchQueue.main.async {
-                self.lastOCRText = result.text
-                let snapshot = AwarenessSnapshot(
-                    appName: appName,
-                    bundleIdentifier: bundleID,
-                    windowTitle: result.title,
-                    usedOCR: true,
-                    idleSeconds: idleSeconds,
-                    activeDuration: activeDuration,
-                    capturedAt: Date()
-                )
-                self.finishScan(snapshot: snapshot, ocrText: result.text)
-            }
-        }
-    }
-
-    private func finishScan(snapshot: AwarenessSnapshot, ocrText: String) {
-        let hour = Calendar.current.component(.hour, from: snapshot.capturedAt)
-        let scene = AwarenessClassifier.classify(
-            appName: snapshot.appName,
-            bundleIdentifier: snapshot.bundleIdentifier,
-            windowTitle: snapshot.windowTitle,
-            ocrText: ocrText,
-            idleSeconds: snapshot.idleSeconds,
-            activeDuration: snapshot.activeDuration,
-            hour: hour
+    private func deliverScene(
+        for application: ForegroundApp?, evidence: WindowEvidence?, idle: TimeInterval
+    ) -> PetScene {
+        let date = now()
+        let snapshot = AwarenessSnapshot(
+            appName: application?.name ?? "桌面", bundleIdentifier: application?.bundleIdentifier ?? "",
+            evidence: evidence,
+            idleSeconds: idle, activeDuration: date.timeIntervalSince(workStarted), capturedAt: date
         )
-        isScanning = false
-        deliver(scene: scene, snapshot: snapshot, force: false)
-    }
+        func classify(idle: TimeInterval) -> PetScene {
+            AwarenessClassifier.classify(
+                appName: snapshot.appName, bundleIdentifier: snapshot.bundleIdentifier,
+                windowTitle: reading.title, ocrText: reading.text,
+                idleSeconds: idle, activeDuration: snapshot.activeDuration,
+                hour: Calendar.current.component(.hour, from: date)
+            )
+        }
+        let scene = classify(idle: idle)
+        onSnapshot?(snapshot)
 
-    private func deliver(scene: PetScene, snapshot: AwarenessSnapshot, force: Bool) {
-        onSnapshot?(snapshot, scene)
         let appChanged = snapshot.bundleIdentifier != lastDeliveredBundleIdentifier
         lastDeliveredBundleIdentifier = snapshot.bundleIdentifier
-        let holdSpecialScene = [.debugging, .success].contains(lastScene)
-            && Date().timeIntervalSince(lastSceneChange) < 16
-            && !appChanged
-        guard force || scene != lastScene else { return }
-        guard force || !holdSpecialScene else { return }
-
-        lastScene = scene
-        lastSceneChange = Date()
-        onSceneChange?(scene, snapshot)
+        let isHeld = !appChanged && [.debugging, .success].contains(lastScene)
+            && (0..<16).contains(date.timeIntervalSince(lastSceneChange))
+        if scene != lastScene, !isHeld {
+            lastScene = scene
+            lastSceneChange = date
+            onSceneChange?(scene)
+        }
+        // Only now, so that the start of a call is still greeted. Whoever just listens for a
+        // long time counts as away, but has not left the call until another app is in front.
+        if scene != .away { callIsInFront = scene == .meeting }
+        if scene == .meeting { callApplication = snapshot.bundleIdentifier }
+        if scene == .away, appChanged {
+            // Nobody reads the address of a call in a browser now, so its app has to do.
+            callIsInFront = classify(idle: 0) == .meeting || isInCall && snapshot.bundleIdentifier == callApplication
+        }
+        if callIsInFront { lastCallDate = date }
+        return scene
     }
 
-    private func externalFrontmostApplication() -> NSRunningApplication? {
-        let current = NSWorkspace.shared.frontmostApplication
-        if current?.bundleIdentifier != Bundle.main.bundleIdentifier {
+    /// Opening the control center must not make the pet watch itself.
+    private func externalFrontmostApplication() -> ForegroundApp? {
+        let current = applicationProvider()
+        if current?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             lastExternalApplication = current
         }
         return lastExternalApplication ?? current
     }
 
-    private func updateActiveDuration(for identifier: String) {
-        guard identifier != lastBundleIdentifier else { return }
-        lastBundleIdentifier = identifier
-        activeSince = Date()
-        lastOCRText = ""
-        lastOCRDate = .distantPast
+    /// Work is one stretch across editors, terminals, sheets, and documents. A glance
+    /// at a message does not end it. Five minutes elsewhere, without input, or asleep do.
+    private func trackWork(isWork: Bool, idle: TimeInterval) {
+        let date = now(), limit = AwarenessClassifier.idleLimit
+        if idle >= limit || !(0..<limit).contains(date.timeIntervalSince(lastWorkDate)) { workStarted = date }
+        if isWork { lastWorkDate = date }
     }
 
-    private func baseSnapshot(usedOCR: Bool) -> AwarenessSnapshot {
-        let application = externalFrontmostApplication()
-        return AwarenessSnapshot(
-            appName: application?.localizedName ?? "桌面",
-            bundleIdentifier: application?.bundleIdentifier ?? "",
-            windowTitle: "",
-            usedOCR: usedOCR,
-            idleSeconds: secondsSinceLastInput(),
-            activeDuration: Date().timeIntervalSince(activeSince),
-            capturedAt: Date()
-        )
-    }
-
-    private func secondsSinceLastInput() -> TimeInterval {
+    static func inputIdleSeconds() -> TimeInterval {
         let eventTypes: [CGEventType] = [
             .keyDown, .leftMouseDown, .rightMouseDown, .mouseMoved,
             .leftMouseDragged, .rightMouseDragged, .scrollWheel
@@ -666,142 +619,5 @@ final class AwarenessEngine {
                 )
             }
             .min() ?? 0
-    }
-
-    private func recognizeFrontWindow(
-        processIdentifier: pid_t,
-        completion: @escaping ((title: String, text: String)) -> Void
-    ) {
-        if #available(macOS 14.0, *) {
-            recognizeFrontWindowWithScreenCaptureKit(
-                processIdentifier: processIdentifier,
-                completion: completion
-            )
-        } else {
-            scanQueue.async { [weak self] in
-                guard let self,
-                      let window = self.frontWindow(processIdentifier: processIdentifier),
-                      let image = CGWindowListCreateImage(
-                        .null,
-                        .optionIncludingWindow,
-                        window.id,
-                        [.bestResolution, .boundsIgnoreFraming]
-                      ) else {
-                    completion(("", ""))
-                    return
-                }
-                completion(self.recognizeText(in: image, title: window.title))
-            }
-        }
-    }
-
-    @available(macOS 14.0, *)
-    private func recognizeFrontWindowWithScreenCaptureKit(
-        processIdentifier: pid_t,
-        completion: @escaping ((title: String, text: String)) -> Void
-    ) {
-        SCShareableContent.getExcludingDesktopWindows(
-            true,
-            onScreenWindowsOnly: true
-        ) { [weak self] content, _ in
-            guard let self, let content else {
-                completion(("", ""))
-                return
-            }
-
-            let candidates = content.windows.filter {
-                $0.owningApplication?.processID == processIdentifier
-                    && $0.windowLayer == 0
-                    && $0.frame.width >= 160
-                    && $0.frame.height >= 120
-            }
-            guard let window = candidates.first(where: { $0.isActive })
-                    ?? candidates.max(by: {
-                        $0.frame.width * $0.frame.height
-                            < $1.frame.width * $1.frame.height
-                    }) else {
-                completion(("", ""))
-                return
-            }
-
-            let filter = SCContentFilter(desktopIndependentWindow: window)
-            let configuration = SCStreamConfiguration()
-            let longestSide = max(window.frame.width, window.frame.height)
-            let pixelScale = min(2.0, 1800.0 / max(1, longestSide))
-            configuration.width = max(1, Int(window.frame.width * pixelScale))
-            configuration.height = max(1, Int(window.frame.height * pixelScale))
-            configuration.scalesToFit = true
-            configuration.showsCursor = false
-            configuration.capturesAudio = false
-
-            SCScreenshotManager.captureImage(
-                contentFilter: filter,
-                configuration: configuration
-            ) { [weak self] image, _ in
-                guard let self, let image else {
-                    completion((window.title ?? "", ""))
-                    return
-                }
-                self.scanQueue.async {
-                    completion(
-                        self.recognizeText(
-                            in: image,
-                            title: window.title ?? ""
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private func recognizeText(
-        in image: CGImage,
-        title: String
-    ) -> (title: String, text: String) {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .fast
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        request.usesLanguageCorrection = false
-        request.minimumTextHeight = 0.012
-
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        do {
-            try handler.perform([request])
-            let observations = request.results ?? []
-            let text = observations
-                .prefix(100)
-                .compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ")
-            return (title, text)
-        } catch {
-            return (title, "")
-        }
-    }
-
-    private func frontWindow(processIdentifier: pid_t) -> (id: CGWindowID, title: String)? {
-        guard let rows = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements],
-            kCGNullWindowID
-        ) as? [[String: Any]] else {
-            return nil
-        }
-
-        for row in rows {
-            guard (row[kCGWindowOwnerPID as String] as? Int) == Int(processIdentifier),
-                  (row[kCGWindowLayer as String] as? Int) == 0,
-                  let number = row[kCGWindowNumber as String] as? Int,
-                  let bounds = row[kCGWindowBounds as String] as? [String: Any],
-                  let width = bounds["Width"] as? CGFloat,
-                  let height = bounds["Height"] as? CGFloat,
-                  width >= 160,
-                  height >= 120 else {
-                continue
-            }
-            return (
-                CGWindowID(number),
-                row[kCGWindowName as String] as? String ?? ""
-            )
-        }
-        return nil
     }
 }

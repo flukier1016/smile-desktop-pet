@@ -15,16 +15,20 @@ permissions:
 jobs:
   analyze-swift:
     name: Analyze Swift
-    runs-on: macos-14
+    # Keep this pinned to macOS 26: CodeQL cannot trace Swift builds on macOS 27
+    # or Xcode 27, so macos-latest would stop working. GitHub cancels jobs on a
+    # retired image instead of failing them, so check this label first if the
+    # weekly run shows up as "cancelled".
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81 # v4.37.3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: swift
       - name: Build once for analysis
         run: ./scripts/codeql-build.sh
       - name: Analyze
-        uses: github/codeql-action/analyze@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81 # v4.37.3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
